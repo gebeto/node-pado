@@ -7,6 +7,7 @@ export {
   PadoApiError,
   buildQuery,
   decodeJwt,
+  type ArrayFormat,
   type CallOptions,
   type HttpMethod,
   type RequestOptions,

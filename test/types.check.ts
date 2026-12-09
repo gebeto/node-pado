@@ -9,9 +9,13 @@ import type {
   NotificationsPage,
   OpenMatch,
   PadoClient,
+  PagedResult,
   Paginated,
+  TopClubsResponse,
   Tournament,
+  TournamentStatus,
   User,
+  UserSearchResponse,
 } from "../index.ts";
 
 type Equal<A, B> =
@@ -83,4 +87,53 @@ export function closedDiscriminator(club: Club) {
 export function placeholders() {
   const match: OpenMatch = { anything: 1, nested: { ok: true } };
   return match;
+}
+
+// ---- Web-bundle endpoints ---------------------------------------------------
+
+// Paged unified clubs: flat envelope, items narrow on `type`.
+export async function pagedClubs() {
+  const page = await client.clubs.listPaged({ cityIds: [1] });
+  assertType<Equal<typeof page, PagedResult<Club>>>(true);
+  const total: number = page.total;
+  // @ts-expect-error — not the `Paginated` envelope
+  page.meta;
+  for (const club of page.items) {
+    if (club.type === "internal") club.clubName;
+    else club.bookingUrl;
+  }
+  return total;
+}
+
+// Player search keeps the raw snake_case key.
+export async function userSearch() {
+  const res = await client.users.search("anna");
+  assertType<Equal<typeof res, UserSearchResponse>>(true);
+  res.search_result;
+  // @ts-expect-error — never camelCased
+  res.searchResult;
+}
+
+// Tournament status is open; unknown statuses compile.
+export function tournamentStatus() {
+  const known: TournamentStatus = "in_progress";
+  const future: TournamentStatus = "some_future_status";
+  return [known, future];
+}
+
+// Top clubs accepts both response shapes.
+export function topClubsShapes() {
+  const arr: TopClubsResponse = [{ id: 1 }];
+  const env: TopClubsResponse = { data: [{ id: 1 }], total: 1, page: 1, limit: 10 };
+  // @ts-expect-error — envelope requires `data`
+  const bad: TopClubsResponse = { total: 1, page: 1, limit: 10 };
+  return [arr, env, bad];
+}
+
+// Write methods resolve to `void` where the response is ignored.
+export async function voidWrites() {
+  const r1 = await client.bookings.cancel(1);
+  const r2 = await client.reviews.delete(1);
+  const r3 = await client.auth.logout();
+  assertType<Equal<typeof r1 | typeof r2 | typeof r3, void>>(true);
 }

@@ -62,7 +62,9 @@ describe("client-configuration", () => {
   });
 
   test("client-wide header overrides identity default", async () => {
-    const { client, call } = mockClient({ headers: { "app-version": "1.0.0" } });
+    const { client, call } = mockClient({
+      headers: { "app-version": "1.0.0" },
+    });
     await client.app.getCurrencies();
     expect(call().headers["app-version"]).toBe("1.0.0");
   });
@@ -117,7 +119,10 @@ describe("client-configuration", () => {
   });
 
   test("sendCookieHeader: false opts out", async () => {
-    const { client, call } = mockClient({ refreshToken: "R", sendCookieHeader: false });
+    const { client, call } = mockClient({
+      refreshToken: "R",
+      sendCookieHeader: false,
+    });
     await client.app.getCurrencies();
     expect(call().headers["cookie"]).toBeUndefined();
   });
@@ -149,7 +154,9 @@ describe("client-configuration", () => {
 describe("http-transport", () => {
   test("nullish query values are dropped", async () => {
     const { client, call } = mockClient();
-    await client.request("GET", "/x", { query: { a: 1, b: undefined, c: null } });
+    await client.request("GET", "/x", {
+      query: { a: 1, b: undefined, c: null },
+    });
     expect(call().url.search).toBe("?a=1");
   });
 
@@ -161,6 +168,47 @@ describe("http-transport", () => {
     expect(call().query).toEqual([["entityTypes", "COMMUNITY,INTERNAL_CLUB"]]);
   });
 
+  test("repeat format sends one pair per array element", async () => {
+    const { client, call } = mockClient();
+    await client.request("GET", "/x", {
+      query: { clubIds: [1, 2] },
+      arrayFormat: "repeat",
+    });
+    expect(call().url.search).toBe("?clubIds=1&clubIds=2");
+    await client.request("GET", "/x", {
+      query: { clubIds: [7] },
+      arrayFormat: "repeat",
+    });
+    expect(call().url.search).toBe("?clubIds=7");
+  });
+
+  test("repeat format omits empty arrays", async () => {
+    const { client, call } = mockClient();
+    await client.request("GET", "/x", {
+      query: { clubIds: [], page: 1, gone: undefined },
+      arrayFormat: "repeat",
+    });
+    expect(call().url.search).toBe("?page=1");
+  });
+
+  test("comma stays the default format", () => {
+    expect(
+      pkg.buildQuery({ entityTypes: ["COMMUNITY", "INTERNAL_CLUB"] }),
+    ).toBe("?entityTypes=COMMUNITY%2CINTERNAL_CLUB");
+    expect(pkg.buildQuery({ ids: [1, 2] }, { arrayFormat: "comma" })).toBe(
+      "?ids=1%2C2",
+    );
+  });
+
+  test("request() escape hatch honors arrayFormat", async () => {
+    const { client, calls } = mockClient();
+    await client.request("GET", "/x", {
+      query: { ids: [1, 2] },
+      arrayFormat: "repeat",
+    });
+    expect(calls[0]?.url).toBe("https://api.pado.app/x?ids=1&ids=2");
+  });
+
   test("empty query adds no '?'", async () => {
     const { client, calls } = mockClient();
     await client.request("GET", "/x", { query: { a: undefined } });
@@ -170,7 +218,9 @@ describe("http-transport", () => {
   });
 
   test("POST with JSON body", async () => {
-    const { client, call } = mockClient({}, [new Response(null, { status: 201 })]);
+    const { client, call } = mockClient({}, [
+      new Response(null, { status: 201 }),
+    ]);
     await client.users.registerDevice({ token: "t" });
     expect(call().method).toBe("POST");
     expect(call().init.body).toBe('{"token":"t"}');
@@ -227,7 +277,11 @@ describe("http-transport", () => {
   test("message array is joined with ', '", async () => {
     const { client } = mockClient({}, [
       json(
-        { statusCode: 400, message: ["a must be set", "b must be a number"], error: "Bad Request" },
+        {
+          statusCode: 400,
+          message: ["a must be set", "b must be a number"],
+          error: "Bad Request",
+        },
         { status: 400 },
       ),
     ]);
@@ -240,7 +294,9 @@ describe("http-transport", () => {
     const { client } = mockClient({}, [
       new Response("", { status: 500, statusText: "Internal Server Error" }),
     ]);
-    await expect(client.app.getCurrencies()).rejects.toThrow("Internal Server Error");
+    await expect(client.app.getCurrencies()).rejects.toThrow(
+      "Internal Server Error",
+    );
   });
 
   test("abort signal is forwarded", async () => {
@@ -254,7 +310,9 @@ describe("http-transport", () => {
 
   test("request() escape hatch uses the standard pipeline", async () => {
     const access = fakeJwt();
-    const { client, call } = mockClient({ accessToken: access }, [json({ ok: true })]);
+    const { client, call } = mockClient({ accessToken: access }, [
+      json({ ok: true }),
+    ]);
     const res = await client.request("GET", "/some/path", { query: { x: 1 } });
     expect(res).toEqual({ ok: true });
     expect(call().url.href).toBe("https://api.pado.app/some/path?x=1");
@@ -273,7 +331,10 @@ describe("session-auth", () => {
   test("setTokens updates only the given tokens", () => {
     const { client } = mockClient({ accessToken: "A1", refreshToken: "R1" });
     client.setTokens({ accessToken: "A2" });
-    expect(client.getTokens()).toEqual({ accessToken: "A2", refreshToken: "R1" });
+    expect(client.getTokens()).toEqual({
+      accessToken: "A2",
+      refreshToken: "R1",
+    });
   });
 
   test("Bearer header when a token is held", async () => {
@@ -291,7 +352,11 @@ describe("session-auth", () => {
   test("updateTokens with tokens in the body", async () => {
     const seen: unknown[] = [];
     const { client, call } = mockClient(
-      { accessToken: "A1", refreshToken: "R1", onTokensRefreshed: (t) => seen.push(t) },
+      {
+        accessToken: "A1",
+        refreshToken: "R1",
+        onTokensRefreshed: (t) => seen.push(t),
+      },
       [json({ accessToken: "A2", refreshToken: "R2" })],
     );
     const body = await client.auth.updateTokens();
@@ -303,7 +368,10 @@ describe("session-auth", () => {
     expect(c.headers["authorization"]).toBeUndefined();
     expect(c.headers["cookie"]).toBe("refreshToken=R1");
     expect(body).toEqual({ accessToken: "A2", refreshToken: "R2" });
-    expect(client.getTokens()).toEqual({ accessToken: "A2", refreshToken: "R2" });
+    expect(client.getTokens()).toEqual({
+      accessToken: "A2",
+      refreshToken: "R2",
+    });
     expect(seen).toEqual([{ accessToken: "A2", refreshToken: "R2" }]);
   });
 
@@ -315,23 +383,41 @@ describe("session-auth", () => {
       ),
     ]);
     await client.auth.updateTokens();
-    expect(client.getTokens()).toEqual({ accessToken: "A2", refreshToken: "R2" });
+    expect(client.getTokens()).toEqual({
+      accessToken: "A2",
+      refreshToken: "R2",
+    });
   });
 
   test("rejected refresh leaves tokens unchanged", async () => {
     let fired = false;
     const { client } = mockClient(
-      { accessToken: "A1", refreshToken: "R1", onTokensRefreshed: () => (fired = true) },
-      [json({ statusCode: 403, message: "Forbidden", error: "Forbidden" }, { status: 403 })],
+      {
+        accessToken: "A1",
+        refreshToken: "R1",
+        onTokensRefreshed: () => (fired = true),
+      },
+      [
+        json(
+          { statusCode: 403, message: "Forbidden", error: "Forbidden" },
+          { status: 403 },
+        ),
+      ],
     );
-    await expect(client.auth.updateTokens()).rejects.toBeInstanceOf(PadoApiError);
-    expect(client.getTokens()).toEqual({ accessToken: "A1", refreshToken: "R1" });
+    await expect(client.auth.updateTokens()).rejects.toBeInstanceOf(
+      PadoApiError,
+    );
+    expect(client.getTokens()).toEqual({
+      accessToken: "A1",
+      refreshToken: "R1",
+    });
     expect(fired).toBe(false);
   });
 
   /** Server that accepts only `Bearer A2` and refreshes to A2/R2. */
   const refreshingServer = (c: ReturnType<typeof parseCall>) => {
-    if (c.path === REFRESH_PATH) return json({ accessToken: "A2", refreshToken: "R2" });
+    if (c.path === REFRESH_PATH)
+      return json({ accessToken: "A2", refreshToken: "R2" });
     if (c.headers["authorization"] === "Bearer A2") return json({ total: 1 });
     return json({ statusCode: 401, message: "Unauthorized" }, { status: 401 });
   };
@@ -364,19 +450,25 @@ describe("session-auth", () => {
     expect(b as unknown).toEqual({ total: 1 });
     const parsed = calls.map(parseCall);
     expect(parsed.filter((c) => c.path === REFRESH_PATH)).toHaveLength(1);
-    expect(parsed.filter((c) => c.headers["authorization"] === "Bearer A2")).toHaveLength(2);
+    expect(
+      parsed.filter((c) => c.headers["authorization"] === "Bearer A2"),
+    ).toHaveLength(2);
   });
 
   test("retry that is still 401 rejects without a second refresh", async () => {
-    const { client, calls } = mockClient({ accessToken: "A1", refreshToken: "R1" }, (c) =>
-      c.path === REFRESH_PATH
-        ? json({ accessToken: "A2" })
-        : json({ statusCode: 401, message: "Unauthorized" }, { status: 401 }),
+    const { client, calls } = mockClient(
+      { accessToken: "A1", refreshToken: "R1" },
+      (c) =>
+        c.path === REFRESH_PATH
+          ? json({ accessToken: "A2" })
+          : json({ statusCode: 401, message: "Unauthorized" }, { status: 401 }),
     );
     const err = await client.chats.countUnread().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PadoApiError);
     expect((err as PadoApiError).status).toBe(401);
-    expect(calls.map(parseCall).filter((c) => c.path === REFRESH_PATH)).toHaveLength(1);
+    expect(
+      calls.map(parseCall).filter((c) => c.path === REFRESH_PATH),
+    ).toHaveLength(1);
     expect(calls).toHaveLength(3);
   });
 
@@ -391,22 +483,32 @@ describe("session-auth", () => {
   });
 
   test("no refresh token does not refresh", async () => {
-    const { client, calls } = mockClient({ accessToken: "A1" }, refreshingServer);
+    const { client, calls } = mockClient(
+      { accessToken: "A1" },
+      refreshingServer,
+    );
     const err = await client.chats.countUnread().catch((e: unknown) => e);
     expect((err as PadoApiError).status).toBe(401);
     expect(calls).toHaveLength(1);
   });
 
   test("refresh failure propagates to the original call", async () => {
-    const { client } = mockClient({ accessToken: "A1", refreshToken: "R1" }, (c) =>
-      c.path === REFRESH_PATH
-        ? json({ statusCode: 403, message: "Non-real user cannot authenticate" }, { status: 403 })
-        : json({ statusCode: 401, message: "Unauthorized" }, { status: 401 }),
+    const { client } = mockClient(
+      { accessToken: "A1", refreshToken: "R1" },
+      (c) =>
+        c.path === REFRESH_PATH
+          ? json(
+              { statusCode: 403, message: "Non-real user cannot authenticate" },
+              { status: 403 },
+            )
+          : json({ statusCode: 401, message: "Unauthorized" }, { status: 401 }),
     );
     const err = await client.chats.countUnread().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PadoApiError);
     expect((err as PadoApiError).status).toBe(403);
-    expect((err as PadoApiError).url).toBe(`https://api.pado.app${REFRESH_PATH}`);
+    expect((err as PadoApiError).url).toBe(
+      `https://api.pado.app${REFRESH_PATH}`,
+    );
   });
 
   test("currentUserId from a valid token", () => {
@@ -426,8 +528,8 @@ describe("session-auth", () => {
     expect(mockClient({ accessToken: "A" }).client.socketUrl()).toBe(
       "wss://api.pado.app/socket.io/?transport=websocket&token=A",
     );
-    expect(mockClient({ baseUrl: "http://localhost:3000" }).client.socketUrl()).toBe(
-      "ws://localhost:3000/socket.io/?transport=websocket",
-    );
+    expect(
+      mockClient({ baseUrl: "http://localhost:3000" }).client.socketUrl(),
+    ).toBe("ws://localhost:3000/socket.io/?transport=websocket");
   });
 });

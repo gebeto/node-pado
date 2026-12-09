@@ -101,7 +101,41 @@ export interface ListCoachesParams {
   rating?: number;
   limit?: number;
   sorting?: OpenUnion<"rating">;
+  /** Repeated keys. */
+  clubIds?: number[];
+  /** Repeated keys. */
+  internalClubIds?: number[];
+  /** Repeated keys, e.g. `Beginner` (as in `Coach.levels`). */
+  levels?: string[];
+  /** Repeated keys. */
+  languages?: string[];
+  page?: number;
 }
+
+/** `GET /coaches` filters. Arrays use repeated keys; `rating` is sent as given. */
+export interface ListAllCoachesParams extends PaginationParams {
+  country?: string;
+  city?: string;
+  rating?: number;
+  /** e.g. `Beginner` (as in `Coach.levels`). */
+  levels?: string[];
+  languages?: string[];
+}
+
+/** `GET /coaches/:id`. TODO: shape unknown — seen only in web bundle, no capture. */
+export type CoachDetails = Record<string, unknown>;
+
+/** `GET /coaches/availability`. */
+export interface CoachAvailabilityParams {
+  from: string;
+  to: string;
+  internalClubId?: number;
+  coachId?: number;
+  onlyAvailable?: boolean;
+}
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type CoachAvailability = Record<string, unknown>;
 
 // ---- Camps -----------------------------------------------------------------
 

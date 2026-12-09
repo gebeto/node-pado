@@ -4,3 +4,7 @@ export type * from "./clubs.ts";
 export type * from "./tournaments.ts";
 export type * from "./communities.ts";
 export type * from "./misc.ts";
+export type * from "./booking.ts";
+export type * from "./leagues.ts";
+export type * from "./locations.ts";
+export type * from "./analytics.ts";

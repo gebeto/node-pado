@@ -4,8 +4,10 @@ import {
   PadoApiError,
   parseBody,
   readRefreshTokenCookie,
+  type ArrayFormat,
   type CallOptions,
   type HttpMethod,
+  type Query,
   type RequestOptions,
 } from "./http.ts";
 
@@ -13,7 +15,70 @@ import type {
   AppConfigValue,
   AppNews,
   AppNewsParams,
+  AnalyticsData,
+  AnalyticsDateRangeParams,
+  AnalyticsParams,
   AssistantConversation,
+  TopClubsResponse,
+  CitiesParams,
+  CoachAvailability,
+  CoachAvailabilityParams,
+  CoachDetails,
+  CoachServicePricing,
+  CountryStats,
+  ListAllCoachesParams,
+  LocationAvailability,
+  LocationCityItem,
+  LocationCountryItem,
+  LocationStateItem,
+  Gender,
+  JoinTournamentBody,
+  LeagueMatch,
+  LeaguePlacement,
+  LeagueScheduleEntry,
+  LeagueStanding,
+  TeamLeagueEncounter,
+  TeamLeagueSquad,
+  TournamentDetails,
+  TournamentListItem,
+  TournamentListParams,
+  TournamentMatch,
+  TournamentStats,
+  TournamentStatus,
+  AvailableSlot,
+  AvailableSlotsParams,
+  AvailableSlotsV2Params,
+  ClubBookingsParams,
+  ClubBookingsResponse,
+  CreateBookingBody,
+  Equipment,
+  EquipmentParams,
+  InitiatePaymentBody,
+  PaymentInitiation,
+  PricePreview,
+  PricePreviewBody,
+  ClubFacility,
+  ClubMapItem,
+  ClubReview,
+  ExternalClubDetails,
+  InternalClubDetails,
+  InternalClubSport,
+  InternalClubsParams,
+  MarketingConsent,
+  PagedResult,
+  PriceGridItem,
+  ReviewBody,
+  ReviewListParams,
+  UnifiedClubsParams,
+  AuthSessionResponse,
+  LoginBody,
+  OAuthProvider,
+  RatingScale,
+  RegistrationBody,
+  SmsVerificationParams,
+  UpdateProfileBody,
+  UserSearchParams,
+  UserSearchResponse,
   AssistantParams,
   AssistantStatus,
   AssistantSuggestion,
@@ -87,6 +152,38 @@ export interface PadoClientOptions extends PadoTokens {
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 const DEFAULT_BASE_URL = "https://api.pado.app";
+
+/** Drop `undefined`, `null` and `""` values (the web app's analytics param cleaning). */
+function clean(params: Query = {}): Query {
+  const out: Query = {};
+  for (const [k, v] of Object.entries(params))
+    if (v !== undefined && v !== null && v !== "") out[k] = v;
+  return out;
+}
+
+/** Query of the unified-clubs family; empty filter arrays are dropped. */
+function unifiedClubsQuery(p: UnifiedClubsParams): Query {
+  return {
+    countries: nonEmptyArr(p.countries),
+    cities: nonEmptyArr(p.cities),
+    countryIds: nonEmptyArr(p.countryIds),
+    cityIds: nonEmptyArr(p.cityIds),
+    courtType: p.courtType,
+    lang: p.lang,
+    page: p.page,
+    limit: p.limit,
+  };
+}
+
+/** `value` when it is a non-empty string, else `undefined`. */
+function nonEmpty(value: string | undefined): string | undefined {
+  return value ? value : undefined;
+}
+
+/** `value` when it is a non-empty array, else `undefined`. */
+function nonEmptyArr<T>(value: readonly T[] | undefined): readonly T[] | undefined {
+  return value && value.length > 0 ? value : undefined;
+}
 const isBrowser =
   typeof (globalThis as { document?: unknown }).document !== "undefined";
 
@@ -181,7 +278,7 @@ export class PadoClient {
     options: RequestOptions,
     retried = false,
   ): Promise<Response> {
-    const url = `${this.baseUrl}${path}${buildQuery(options.query)}`;
+    const url = `${this.baseUrl}${path}${buildQuery(options.query, { arrayFormat: options.arrayFormat })}`;
     const res = await this.fetchImpl(url, {
       method,
       headers: this.buildHeaders(options),
@@ -223,12 +320,60 @@ export class PadoClient {
     return this.refreshing;
   }
 
+  /**
+   * Store `accessToken` (body) and `refreshToken` (body, else `Set-Cookie`)
+   * from an auth response. Returns whether any token was found.
+   */
+  private storeTokensFrom(res: Response, body: unknown): boolean {
+    const b = (body && typeof body === "object" ? body : {}) as Record<
+      string,
+      unknown
+    >;
+    const tokens: PadoTokens = {
+      accessToken:
+        typeof b.accessToken === "string" ? b.accessToken : undefined,
+      refreshToken:
+        (typeof b.refreshToken === "string" ? b.refreshToken : undefined) ??
+        readRefreshTokenCookie(res),
+    };
+    this.setTokens(tokens);
+    return tokens.accessToken !== undefined || tokens.refreshToken !== undefined;
+  }
+
+  /** Login / registration: unauthenticated POST, then store any returned tokens. */
+  private async startSession(
+    path: string,
+    body: unknown,
+    call?: CallOptions,
+  ): Promise<AuthSessionResponse> {
+    const res = await this.send("POST", path, {
+      body,
+      skipAuth: true,
+      signal: call?.signal,
+    });
+    const parsed = ((await parseBody(res)) ?? {}) as AuthSessionResponse;
+    if (this.storeTokensFrom(res, parsed))
+      this.opts.onTokensRefreshed?.(this.getTokens());
+    return parsed;
+  }
+
+  /** Forget both tokens (`setTokens` ignores `undefined`, so it cannot clear). */
+  private clearTokens(): void {
+    this.accessToken = undefined;
+    this.refreshToken = undefined;
+  }
+
   private get<T>(
     path: string,
     query?: RequestOptions["query"],
     call?: CallOptions,
+    arrayFormat?: ArrayFormat,
   ): Promise<T> {
-    return this.request<T>("GET", path, { query, signal: call?.signal });
+    return this.request<T>("GET", path, {
+      query,
+      signal: call?.signal,
+      arrayFormat,
+    });
   }
 
   private post<T>(
@@ -237,6 +382,22 @@ export class PadoClient {
     call?: CallOptions,
   ): Promise<T> {
     return this.request<T>("POST", path, { body, signal: call?.signal });
+  }
+
+  private put<T>(path: string, body?: unknown, call?: CallOptions): Promise<T> {
+    return this.request<T>("PUT", path, { body, signal: call?.signal });
+  }
+
+  private patch<T>(
+    path: string,
+    body?: unknown,
+    call?: CallOptions,
+  ): Promise<T> {
+    return this.request<T>("PATCH", path, { body, signal: call?.signal });
+  }
+
+  private del<T>(path: string, call?: CallOptions): Promise<T> {
+    return this.request<T>("DELETE", path, { signal: call?.signal });
   }
 
   // ---- Endpoints -----------------------------------------------------------
@@ -252,18 +413,65 @@ export class PadoClient {
         signal: call?.signal,
       });
       const body = ((await parseBody(res)) ?? {}) as UpdateTokensResponse;
-      const tokens: PadoTokens = {
-        accessToken:
-          typeof body.accessToken === "string" ? body.accessToken : undefined,
-        refreshToken:
-          (typeof body.refreshToken === "string"
-            ? body.refreshToken
-            : undefined) ?? readRefreshTokenCookie(res),
-      };
-      this.setTokens(tokens);
+      this.storeTokensFrom(res, body);
       this.opts.onTokensRefreshed?.(this.getTokens());
       return body;
     },
+
+    /**
+     * `POST /v2/auth/login` — email login. Sent without a Bearer token and
+     * never auto-refreshed. Tokens found in the response (body or
+     * `Set-Cookie`) are stored and reported via `onTokensRefreshed`.
+     * The response shape is a guess.
+     */
+    login: (body: LoginBody, call?: CallOptions) =>
+      this.startSession("/v2/auth/login", body, call),
+
+    /** `POST /v2/auth/registration` — sign up. Token handling as in {@link login}. */
+    register: (body: RegistrationBody, call?: CallOptions) =>
+      this.startSession("/v2/auth/registration", body, call),
+
+    /**
+     * `POST /auth/logout` — end the session. Stored tokens are cleared after
+     * a successful response. `onTokensRefreshed` is not called; clear any
+     * persisted tokens yourself.
+     */
+    logout: async (call?: CallOptions): Promise<void> => {
+      await this.send("POST", "/auth/logout", { signal: call?.signal });
+      this.clearTokens();
+    },
+
+    /** `GET /v2/auth/me` — profile of the signed-in user. */
+    me: (call?: CallOptions) => this.get<User>("/v2/auth/me", undefined, call),
+
+    /**
+     * URL that starts the OAuth flow (`/auth/google` or `/auth/apple`).
+     * No request is sent; redirect the user there. `state` defaults to `web`.
+     */
+    oauthUrl: (
+      provider: OAuthProvider,
+      params: { state?: string } = {},
+    ): string =>
+      `${this.baseUrl}/auth/${provider}${buildQuery({ state: params.state ?? "web" })}`,
+  };
+
+  readonly sms = {
+    /** `POST /sms/initiate-verification` — send an SMS code (to `phone`, or the profile phone). */
+    initiateVerification: (
+      params: SmsVerificationParams = {},
+      call?: CallOptions,
+    ) => {
+      const phone = params.phone?.trim();
+      return this.post<void>(
+        "/sms/initiate-verification",
+        phone ? { phone } : {},
+        call,
+      );
+    },
+
+    /** `POST /sms/check-verification-code`. */
+    checkVerificationCode: (code: string, call?: CallOptions) =>
+      this.post<void>("/sms/check-verification-code", { code }, call),
   };
 
   readonly app = {
@@ -319,9 +527,39 @@ export class PadoClient {
       return this.get<User>(`/v2/users/${id}`, undefined, call);
     },
 
-    /** `GET /v2/users` — players leaderboard. */
+    /** `GET /v2/users` — players leaderboard. `country`/`city`/`search` are sent only when non-empty. */
     list: (params: ListUsersParams = {}, call?: CallOptions) =>
-      this.get<UserListItem[]>("/v2/users", { ...params }, call),
+      this.get<UserListItem[]>(
+        "/v2/users",
+        {
+          ...params,
+          country: nonEmpty(params.country),
+          city: nonEmpty(params.city),
+          search: nonEmpty(params.search),
+        },
+        call,
+      ),
+
+    /** `GET /v2/users/search` — find players by name. Defaults `page=1, limit=20`. */
+    search: (query: string, params: UserSearchParams = {}, call?: CallOptions) =>
+      this.get<UserSearchResponse>(
+        "/v2/users/search",
+        {
+          query,
+          tournament_id: params.tournamentId,
+          page: params.page ?? 1,
+          limit: params.limit ?? 20,
+        },
+        call,
+      ),
+
+    /** `PUT /v2/users` — update the signed-in user's profile. */
+    updateProfile: (body: UpdateProfileBody, call?: CallOptions) =>
+      this.put<User>("/v2/users", body, call),
+
+    /** `PUT /users/rating-scale` — preferred rating scale (e.g. `ELO`). */
+    updateRatingScale: (ratingScale: RatingScale, call?: CallOptions) =>
+      this.put<unknown>("/users/rating-scale", { ratingScale }, call),
 
     /** `POST /users/device` — register an FCM push token. */
     registerDevice: (body: RegisterDeviceBody, call?: CallOptions) =>
@@ -329,13 +567,89 @@ export class PadoClient {
   };
 
   readonly coaches = {
-    /** `GET /v2/coaches`. */
+    /** `GET /v2/coaches` — `rating` is sent with one decimal; club/level/language arrays use repeated keys. */
     list: (params: ListCoachesParams = {}, call?: CallOptions) =>
       this.get<Coach[]>(
         "/v2/coaches",
-        { ...params, rating: params.rating?.toFixed(1) },
+        {
+          ...params,
+          rating: params.rating?.toFixed(1),
+          clubIds: nonEmptyArr(params.clubIds),
+          internalClubIds: nonEmptyArr(params.internalClubIds),
+          levels: nonEmptyArr(params.levels),
+          languages: nonEmptyArr(params.languages),
+        },
+        call,
+        "repeat",
+      ),
+
+    /** `GET /coaches` — directory without club scoping. `rating` is sent as given. */
+    listAll: (params: ListAllCoachesParams = {}, call?: CallOptions) =>
+      this.get<Coach[]>(
+        "/coaches",
+        {
+          ...params,
+          country: nonEmpty(params.country),
+          city: nonEmpty(params.city),
+          levels: nonEmptyArr(params.levels),
+          languages: nonEmptyArr(params.languages),
+        },
+        call,
+        "repeat",
+      ),
+
+    /** `GET /coaches/:id`. */
+    getById: (coachId: number, call?: CallOptions) =>
+      this.get<CoachDetails>(`/coaches/${coachId}`, undefined, call),
+
+    /** `GET /coaches/availability` — coach time windows between `from` and `to`. */
+    getAvailability: (params: CoachAvailabilityParams, call?: CallOptions) =>
+      this.get<CoachAvailability[]>(
+        "/coaches/availability",
+        { ...params },
         call,
       ),
+
+    /** `GET /coaches/:id/service-pricing`. */
+    getServicePricing: (coachId: number, call?: CallOptions) =>
+      this.get<CoachServicePricing[]>(
+        `/coaches/${coachId}/service-pricing`,
+        undefined,
+        call,
+      ),
+  };
+
+  readonly locations = {
+    /** `GET /locations/countries` — `available` only when given. */
+    countries: (
+      params: { available?: LocationAvailability } = {},
+      call?: CallOptions,
+    ) =>
+      this.get<LocationCountryItem[]>(
+        "/locations/countries",
+        { available: params.available },
+        call,
+      ),
+
+    /** `GET /locations/countries/:id/stats`. */
+    countryStats: (countryId: number, call?: CallOptions) =>
+      this.get<CountryStats>(
+        `/locations/countries/${countryId}/stats`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /locations/cities`. */
+    cities: (params: CitiesParams, call?: CallOptions) =>
+      this.get<LocationCityItem[]>(
+        "/locations/cities",
+        { countryId: params.countryId, available: params.available },
+        call,
+      ),
+
+    /** `GET /locations/states`. Params are not shown in the web bundle. */
+    states: (params: Query = {}, call?: CallOptions) =>
+      this.get<LocationStateItem[]>("/locations/states", params, call),
   };
 
   readonly clubs = {
@@ -350,12 +664,196 @@ export class PadoClient {
     /** `GET /v2/unified-clubs/locations` — countries/cities that have clubs. */
     getLocations: (call?: CallOptions) =>
       this.get<ClubLocation[]>("/v2/unified-clubs/locations", undefined, call),
+
+    /**
+     * `GET /v2/unified-clubs` — paginated internal + external clubs.
+     * Defaults `page=1, limit=12`; the server caps `limit` at 100.
+     */
+    listPaged: (params: UnifiedClubsParams = {}, call?: CallOptions) =>
+      this.get<PagedResult<Club>>(
+        "/v2/unified-clubs",
+        unifiedClubsQuery({ page: 1, limit: 12, ...params }),
+        call,
+        "repeat",
+      ),
+
+    /** `GET /unified-clubs/price-grid` — per-club prices. Same params/defaults as `listPaged`. */
+    priceGrid: (params: UnifiedClubsParams = {}, call?: CallOptions) =>
+      this.get<PagedResult<PriceGridItem>>(
+        "/unified-clubs/price-grid",
+        unifiedClubsQuery({ page: 1, limit: 12, ...params }),
+        call,
+        "repeat",
+      ),
+
+    /** `GET /unified-clubs/map` — map markers. No paging defaults. */
+    map: (params: UnifiedClubsParams = {}, call?: CallOptions) =>
+      this.get<ClubMapItem[]>(
+        "/unified-clubs/map",
+        unifiedClubsQuery(params),
+        call,
+        "repeat",
+      ),
+
+    /** `GET /unified-clubs/facilities`. */
+    getFacilities: (call?: CallOptions) =>
+      this.get<ClubFacility[]>("/unified-clubs/facilities", undefined, call),
+
+    /** `GET /clubs` — external clubs list (`lang` only when given). */
+    listExternal: (params: { lang?: string } = {}, call?: CallOptions) =>
+      this.get<ExternalClubDetails[]>("/clubs", { lang: params.lang }, call),
+
+    /** `GET /clubs/:id` — external club detail (`ext-<id>` composite ids). */
+    getExternalById: (
+      clubId: number,
+      params: { lang?: string } = {},
+      call?: CallOptions,
+    ) =>
+      this.get<ExternalClubDetails>(
+        `/clubs/${clubId}`,
+        { lang: params.lang },
+        call,
+      ),
+  };
+
+  readonly internalClubs = {
+    /** `GET /internal-clubs`. */
+    list: (params: InternalClubsParams = {}, call?: CallOptions) =>
+      this.get<InternalClubDetails[]>("/internal-clubs", { ...params }, call),
+
+    /** `GET /internal-clubs/:id` — internal club detail (`int-<id>` composite ids). */
+    getById: (clubId: number, call?: CallOptions) =>
+      this.get<InternalClubDetails>(`/internal-clubs/${clubId}`, undefined, call),
+
+    /** `GET /internal-clubs/:id/sports`. */
+    getSports: (clubId: number, call?: CallOptions) =>
+      this.get<InternalClubSport[]>(
+        `/internal-clubs/${clubId}/sports`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /internal-clubs/:id/marketing-consent` — the user's consent for this club. */
+    getMarketingConsent: (clubId: number, call?: CallOptions) =>
+      this.get<MarketingConsent>(
+        `/internal-clubs/${clubId}/marketing-consent`,
+        undefined,
+        call,
+      ),
+
+    /** `PATCH /internal-clubs/:id/marketing-consent` — grant or revoke consent. */
+    setMarketingConsent: (
+      clubId: number,
+      granted: boolean,
+      call?: CallOptions,
+    ): Promise<void> =>
+      this.patch<unknown>(
+        `/internal-clubs/${clubId}/marketing-consent`,
+        { granted },
+        call,
+      ).then(() => undefined),
+  };
+
+  readonly reviews = {
+    /** `GET /unified-clubs/:compositeId/reviews` — `compositeId` is `int-<id>` or `ext-<id>`. */
+    list: (
+      compositeId: string,
+      params: ReviewListParams = {},
+      call?: CallOptions,
+    ) =>
+      this.get<ClubReview[]>(
+        `/unified-clubs/${encodeURIComponent(compositeId)}/reviews`,
+        { ...params },
+        call,
+      ),
+
+    /** `POST /unified-clubs/:compositeId/reviews`. */
+    create: (compositeId: string, body: ReviewBody, call?: CallOptions) =>
+      this.post<ClubReview>(
+        `/unified-clubs/${encodeURIComponent(compositeId)}/reviews`,
+        body,
+        call,
+      ),
+
+    /** `PUT /unified-clubs/reviews/:id`. */
+    update: (reviewId: number, body: ReviewBody, call?: CallOptions) =>
+      this.put<ClubReview>(`/unified-clubs/reviews/${reviewId}`, body, call),
+
+    /** `DELETE /unified-clubs/reviews/:id`. */
+    delete: (reviewId: number, call?: CallOptions): Promise<void> =>
+      this.del<unknown>(`/unified-clubs/reviews/${reviewId}`, call).then(
+        () => undefined,
+      ),
+  };
+
+  readonly slots = {
+    /** `GET /slots/available` — free court slots. `clubIds` uses repeated keys. */
+    available: (params: AvailableSlotsParams = {}, call?: CallOptions) =>
+      this.get<AvailableSlot[]>(
+        "/slots/available",
+        { ...params, clubIds: nonEmptyArr(params.clubIds) },
+        call,
+        "repeat",
+      ),
+
+    /** `GET /v2/slots/available` — free slots over a date range, by clubs or by `countryId` + `cityId`. */
+    availableV2: (params: AvailableSlotsV2Params, call?: CallOptions) =>
+      this.get<AvailableSlot[]>(
+        "/v2/slots/available",
+        { ...params, clubIds: nonEmptyArr(params.clubIds) },
+        call,
+        "repeat",
+      ),
   };
 
   readonly bookings = {
     /** `GET /bookings/:userId/bookings`. */
     listForUser: (userId: number, call?: CallOptions) =>
       this.get<Booking[]>(`/bookings/${userId}/bookings`, undefined, call),
+
+    /** `GET /v2/bookings` — a club's bookings in a time window. */
+    listForClub: (params: ClubBookingsParams, call?: CallOptions) =>
+      this.get<ClubBookingsResponse>(
+        "/v2/bookings",
+        { clubId: params.clubId, from: params.from, to: params.to },
+        call,
+      ),
+
+    /** `POST /bookings` — create a booking. Changes real data. */
+    create: (body: CreateBookingBody, call?: CallOptions) =>
+      this.post<Booking>("/bookings", body, call),
+
+    /** `PATCH /bookings/:id/cancel`. Changes real data. */
+    cancel: (bookingId: number, call?: CallOptions): Promise<void> =>
+      this.patch<unknown>(`/bookings/${bookingId}/cancel`, undefined, call).then(
+        () => undefined,
+      ),
+
+    /** `POST /bookings/price-preview` — price for a court/time/players/equipment combination. */
+    pricePreview: (body: PricePreviewBody, call?: CallOptions) =>
+      this.post<PricePreview>("/bookings/price-preview", body, call),
+
+    /** `POST /bookings/initiate-payment`. Changes real data. */
+    initiatePayment: (body: InitiatePaymentBody, call?: CallOptions) =>
+      this.post<PaymentInitiation>("/bookings/initiate-payment", body, call),
+
+    /**
+     * `GET /bookings/equipments` — rentable equipment of an internal club.
+     * `courtId` takes precedence over `sports` (comma-joined).
+     */
+    listEquipment: (params: EquipmentParams, call?: CallOptions) =>
+      this.get<Equipment[]>(
+        "/bookings/equipments",
+        {
+          internalClubId: params.internalClubId,
+          courtId: params.courtId,
+          sports:
+            params.courtId === undefined ? nonEmptyArr(params.sports) : undefined,
+          startTime: params.startTime,
+          endTime: params.endTime,
+        },
+        call,
+      ),
   };
 
   readonly tournaments = {
@@ -368,6 +866,123 @@ export class PadoClient {
           communityIds: params.communityIds,
           userId: params.userId,
         },
+        call,
+      ),
+
+    /**
+     * `GET /v2/tournament` — tournament search. Only given filters are sent;
+     * `format` uses repeated keys, `communityIds` is comma-joined.
+     */
+    list: (params: TournamentListParams = {}, call?: CallOptions) =>
+      this.get<TournamentListItem[]>(
+        "/v2/tournament",
+        {
+          ...params,
+          format: nonEmptyArr(params.format),
+          communityIds: nonEmptyArr(params.communityIds)?.join(","),
+        },
+        call,
+        "repeat",
+      ),
+
+    /** `GET /v2/tournament/:id`. */
+    getById: (tournamentId: number, call?: CallOptions) =>
+      this.get<TournamentDetails>(`/v2/tournament/${tournamentId}`, undefined, call),
+
+    /** `GET /tournament/:id/stats` — optionally per `gender`. */
+    getStats: (
+      tournamentId: number,
+      params: { gender?: Gender } = {},
+      call?: CallOptions,
+    ) =>
+      this.get<TournamentStats>(
+        `/tournament/${tournamentId}/stats`,
+        { gender: params.gender },
+        call,
+      ),
+
+    /** `GET /tournament/:id/matches`. */
+    getMatches: (tournamentId: number, call?: CallOptions) =>
+      this.get<TournamentMatch[]>(
+        `/tournament/${tournamentId}/matches`,
+        undefined,
+        call,
+      ),
+
+    /** `POST /tournament/add-player-with-position` — join a tournament. Changes real data. */
+    join: (body: JoinTournamentBody, call?: CallOptions) =>
+      this.post<unknown>("/tournament/add-player-with-position", body, call),
+
+    /** `POST /tournament/initiate-payment` — pay the entry fee. Changes real data. */
+    initiatePayment: (body: InitiatePaymentBody, call?: CallOptions) =>
+      this.post<PaymentInitiation>("/tournament/initiate-payment", body, call),
+  };
+
+  readonly championsLeague = {
+    /** `GET /champions-league/:id/standings`. */
+    getStandings: (tournamentId: number, call?: CallOptions) =>
+      this.get<LeagueStanding[]>(
+        `/champions-league/${tournamentId}/standings`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /champions-league/:id/matches`. */
+    getMatches: (tournamentId: number, call?: CallOptions) =>
+      this.get<LeagueMatch[]>(
+        `/champions-league/${tournamentId}/matches`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /champions-league/:id/placements`. */
+    getPlacements: (tournamentId: number, call?: CallOptions) =>
+      this.get<LeaguePlacement[]>(
+        `/champions-league/${tournamentId}/placements`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /champions-league/schedule` — `tournamentIds` uses repeated keys. */
+    getSchedule: (tournamentIds: number[], call?: CallOptions) =>
+      this.get<LeagueScheduleEntry[]>(
+        "/champions-league/schedule",
+        { tournamentIds },
+        call,
+        "repeat",
+      ),
+  };
+
+  readonly teamLeague = {
+    /** `GET /team-league/:id/squads`. */
+    getSquads: (tournamentId: number, call?: CallOptions) =>
+      this.get<TeamLeagueSquad[]>(
+        `/team-league/${tournamentId}/squads`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /team-league/:id/standings`. */
+    getStandings: (tournamentId: number, call?: CallOptions) =>
+      this.get<LeagueStanding[]>(
+        `/team-league/${tournamentId}/standings`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /team-league/:id/encounters`. */
+    getEncounters: (tournamentId: number, call?: CallOptions) =>
+      this.get<TeamLeagueEncounter[]>(
+        `/team-league/${tournamentId}/encounters`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /team-league/:id/placements`. */
+    getPlacements: (tournamentId: number, call?: CallOptions) =>
+      this.get<LeaguePlacement[]>(
+        `/team-league/${tournamentId}/placements`,
+        undefined,
         call,
       ),
   };
@@ -418,6 +1033,18 @@ export class PadoClient {
         call,
       ),
 
+    /** `GET /v2/communities/:id/tournaments` — optionally filtered by `status`. */
+    getTournaments: (
+      communityId: number,
+      params: { status?: TournamentStatus } = {},
+      call?: CallOptions,
+    ) =>
+      this.get<TournamentListItem[]>(
+        `/v2/communities/${communityId}/tournaments`,
+        { status: params.status },
+        call,
+      ),
+
     /** `GET /communities/:id/races`. */
     getRaces: (communityId: number, call?: CallOptions) =>
       this.get<CommunityRace[]>(
@@ -443,6 +1070,127 @@ export class PadoClient {
       this.get<CommunityNotificationSettings>(
         `/communities/${communityId}/notifications`,
         undefined,
+        call,
+      ),
+  };
+
+  /** Market analytics dashboards (`/analytics/*`). Probably needs an admin / club-owner role. */
+  readonly analytics = {
+    /** `GET /analytics/market-summary`. */
+    marketSummary: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>("/analytics/market-summary", clean(params), call),
+
+    /** `GET /analytics/club-occupancy`. */
+    clubOccupancy: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>("/analytics/club-occupancy", clean(params), call),
+
+    /** `GET /analytics/club-occupancy/weekly`. */
+    clubOccupancyWeekly: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/club-occupancy/weekly",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/club-occupancy/daily`. */
+    clubOccupancyDaily: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/club-occupancy/daily",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/club-occupancy/comparison`. */
+    clubOccupancyComparison: (
+      params: AnalyticsParams = {},
+      call?: CallOptions,
+    ) =>
+      this.get<AnalyticsData>(
+        "/analytics/club-occupancy/comparison",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/time-of-day`. */
+    timeOfDay: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>("/analytics/time-of-day", clean(params), call),
+
+    /** `GET /analytics/locations`. */
+    locations: (call?: CallOptions) =>
+      this.get<AnalyticsData>("/analytics/locations", undefined, call),
+
+    /** `GET /analytics/date-range` — `sources` is comma-joined. */
+    dateRange: (params: AnalyticsDateRangeParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/date-range",
+        { sources: nonEmptyArr(params.sources) },
+        call,
+      ),
+  };
+
+  /** Internal-club platform analytics (`/analytics/internal-clubs/*`). Probably needs an admin role. */
+  readonly internalAnalytics = {
+    /** `GET /analytics/internal-clubs/locations`. */
+    locations: (call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/locations",
+        undefined,
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/date-range`. */
+    dateRange: (call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/date-range",
+        undefined,
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/platform-size`. */
+    platformSize: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/platform-size",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/snapshot`. */
+    snapshot: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/snapshot",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/growth`. */
+    growth: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/growth",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/payments`. */
+    payments: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/payments",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/top-clubs` — raw response: array or `{ data, total, page, limit }`. */
+    topClubs: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<TopClubsResponse>(
+        "/analytics/internal-clubs/top-clubs",
+        clean(params),
+        call,
+      ),
+
+    /** `GET /analytics/internal-clubs/top-communities`. */
+    topCommunities: (params: AnalyticsParams = {}, call?: CallOptions) =>
+      this.get<AnalyticsData>(
+        "/analytics/internal-clubs/top-communities",
+        clean(params),
         call,
       ),
   };

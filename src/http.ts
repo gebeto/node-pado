@@ -11,6 +11,13 @@ export type QueryValue =
   | ReadonlyArray<string | number>;
 export type Query = Record<string, QueryValue>;
 
+/**
+ * How array query values are serialized:
+ * - `comma` (default): `ids=1,2` — the iOS app's format.
+ * - `repeat`: `ids=1&ids=2` — the web app's format (axios `indexes: null`).
+ */
+export type ArrayFormat = "comma" | "repeat";
+
 export interface RequestOptions {
   query?: Query;
   /** JSON-serializable body. */
@@ -20,6 +27,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Skip auth header + auto-refresh (used internally for refresh itself). */
   skipAuth?: boolean;
+  /** Serialization of array query values. Defaults to `comma`. */
+  arrayFormat?: ArrayFormat;
 }
 
 /** Per-call options accepted by every PadoClient method. */
@@ -48,15 +57,23 @@ export class PadoApiError extends Error {
 }
 
 /**
- * Serialize query params: drops `undefined`/`null`, joins arrays with commas
- * (the format the Pado app uses, e.g. `entityTypes=COMMUNITY,INTERNAL_CLUB`).
+ * Serialize query params: drops `undefined`/`null`. Arrays are joined with
+ * commas by default (the iOS app's format, e.g. `entityTypes=COMMUNITY,INTERNAL_CLUB`),
+ * or sent as repeated keys with `arrayFormat: "repeat"` (`ids=1&ids=2`).
  */
-export function buildQuery(query: Query | undefined): string {
+export function buildQuery(
+  query: Query | undefined,
+  options: { arrayFormat?: ArrayFormat } = {},
+): string {
   if (!query) return "";
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null) continue;
-    params.append(key, Array.isArray(value) ? value.join(",") : String(value));
+    if (Array.isArray(value)) {
+      if (options.arrayFormat === "repeat")
+        for (const el of value) params.append(key, String(el));
+      else params.append(key, value.join(","));
+    } else params.append(key, String(value));
   }
   const s = params.toString();
   return s ? `?${s}` : "";

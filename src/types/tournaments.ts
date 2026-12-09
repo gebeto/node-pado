@@ -12,7 +12,9 @@ import type {
 import type { TournamentClub } from "./clubs.ts";
 
 export type TournamentFormat = OpenUnion<"americano" | "mexicano" | "king_of_court">;
-export type TournamentStatus = OpenUnion<"created" | "active" | "finished">;
+export type TournamentStatus = OpenUnion<
+  "created" | "active" | "in_progress" | "draw" | "finished"
+>;
 export type ScoringMode = OpenUnion<"points" | "games">;
 export type StandingsRanking = OpenUnion<"MATCH_POINTS" | "TOTAL_SCORE">;
 export type Seeding = OpenUnion<"RANDOM" | "STRONG_FIRST">;
@@ -205,3 +207,57 @@ export interface Tournament extends TournamentBase {
   /** Action available to the current user. */
   userActionStatus: UserActionStatus;
 }
+
+// ---- Web bundle: tournament search & play ----------------------------------
+
+/**
+ * `GET /v2/tournament` filters. Keys are sent exactly as named (note the
+ * snake_case flags). `format` uses repeated keys, `communityIds` is comma-joined.
+ */
+export interface TournamentListParams {
+  dateFrom?: DateString;
+  dateTo?: DateString;
+  ratingFrom?: number;
+  ratingTo?: number;
+  format?: TournamentFormat[];
+  enrollment?: Enrollment;
+  /** The web app sends `all`. */
+  privacy?: OpenUnion<"all">;
+  is_created_by_me?: boolean;
+  is_show_filled_out?: boolean;
+  city?: string;
+  country?: string;
+  /** `int-<id>` or `ext-<id>`. */
+  compositeClubId?: string;
+  communityIds?: number[];
+  /** Comma-separated statuses, e.g. `created,in_progress,draw`. */
+  status?: string;
+  limit?: number;
+}
+
+/** `GET /v2/tournament/:id`. TODO: shape unknown — seen only in web bundle, no capture. */
+export type TournamentDetails = Record<string, unknown>;
+
+/** `GET /tournament/:id/stats`. TODO: shape unknown — seen only in web bundle, no capture. */
+export type TournamentStats = Record<string, unknown>;
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type TournamentMatch = Record<string, unknown>;
+
+/** Body of `POST /tournament/add-player-with-position`. Field names are a guess. */
+export type JoinTournamentBody = {
+  tournamentId?: number;
+  position?: number;
+} & Record<string, unknown>;
+
+/**
+ * Item of `GET /v2/tournament` and `/v2/communities/:id/tournaments`.
+ * Only `status`, `startDate` and `timeTo` are evidenced by the web bundle; it
+ * may well match {@link Tournament}, but that is unconfirmed.
+ */
+export type TournamentListItem = {
+  id?: number;
+  status?: TournamentStatus;
+  startDate?: DateString;
+  timeTo?: TimeString | null;
+} & Record<string, unknown>;

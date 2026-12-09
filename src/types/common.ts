@@ -27,6 +27,17 @@ export interface Paginated<T> {
   meta: PaginationMeta;
 }
 
+/**
+ * Page envelope used by the web (v2) endpoints, e.g. `GET /v2/unified-clubs`.
+ * Differs from {@link Paginated}: totals are flat, not under `meta`.
+ */
+export interface PagedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
 export interface PaginationParams {
   page?: number;
   limit?: number;

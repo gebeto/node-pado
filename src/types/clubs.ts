@@ -237,3 +237,64 @@ export interface ClubLocation {
   cities: string[];
   states?: ClubLocationState[];
 }
+
+// ---- Web bundle: club catalog & reviews ------------------------------------
+// Response shapes below are placeholders unless noted: the web bundle shows
+// only endpoint paths and query builders.
+
+/** Filters of `GET /v2/unified-clubs`, `/unified-clubs/price-grid` and `/unified-clubs/map`. Arrays use repeated keys. */
+export interface UnifiedClubsParams {
+  /** Country names. */
+  countries?: string[];
+  /** City names. */
+  cities?: string[];
+  countryIds?: number[];
+  cityIds?: number[];
+  courtType?: CourtType;
+  lang?: string;
+  page?: number;
+  /** Server page size caps at 100. */
+  limit?: number;
+}
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type ClubMapItem = Record<string, unknown>;
+
+/** Item of `GET /unified-clubs/price-grid`. Only `compositeId` is evidenced. */
+export type PriceGridItem = { compositeId: string } & Record<string, unknown>;
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type ClubFacility = Record<string, unknown>;
+
+/** `GET /clubs/:id` — external club detail. TODO: shape unknown — seen only in web bundle, no capture. */
+export type ExternalClubDetails = Record<string, unknown>;
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type InternalClubDetails = Record<string, unknown>;
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type InternalClubSport = Record<string, unknown>;
+
+/** `GET /internal-clubs` params. Keys are not shown in the web bundle. */
+export type InternalClubsParams = Record<
+  string,
+  string | number | boolean | undefined
+>;
+
+/** `GET /internal-clubs/:id/marketing-consent`. Only `granted` is evidenced (from the PATCH body). */
+export type MarketingConsent = { granted?: boolean } & Record<string, unknown>;
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type ClubReview = Record<string, unknown>;
+
+/** `GET /unified-clubs/:compositeId/reviews` params. Keys are not shown in the web bundle. */
+export type ReviewListParams = { page?: number; limit?: number } & Record<
+  string,
+  string | number | boolean | undefined
+>;
+
+/** Body of review create / update. Field names are a guess. */
+export type ReviewBody = { rating?: number; text?: string } & Record<
+  string,
+  unknown
+>;

@@ -38,7 +38,7 @@ export interface User {
   ratingPzp: number;
   alternativeRating: number;
   ratingObj: RatingObj;
-  ratingScale: string | null;
+  ratingScale: RatingScale | null;
   isRatingUpdated: boolean;
   worldPosition: number;
   countryPosition: number;
@@ -113,7 +113,82 @@ export interface UserSummary {
 export interface ListUsersParams extends PaginationParams {
   countryId?: number;
   cityId?: number;
+  /** Country name; sent only when non-empty. */
+  country?: string;
+  /** City name; sent only when non-empty. */
+  city?: string;
+  /** Free-text search; sent only when non-empty. */
+  search?: string;
 }
+
+// ---- Account (web bundle) -------------------------------------------------
+
+export type RatingScale = OpenUnion<"ELO">;
+
+/** Body of `POST /v2/auth/login`. Field names are a guess (built in another web chunk). */
+export type LoginBody = { email?: string; password?: string } & Record<
+  string,
+  unknown
+>;
+
+/** Body of `POST /v2/auth/registration`. Field names are a guess. */
+export type RegistrationBody = {
+  email?: string;
+  password?: string;
+  firstName?: string;
+  lastName?: string;
+} & Record<string, unknown>;
+
+/**
+ * Response of login / registration.
+ * **Guess**: the web app stores a user plus an access token, but no response was captured.
+ */
+export interface AuthSessionResponse {
+  accessToken?: string;
+  refreshToken?: string;
+  user?: User;
+  [key: string]: unknown;
+}
+
+/** Body of `PUT /v2/users` — any subset of profile fields. */
+export type UpdateProfileBody = Partial<
+  Pick<
+    User,
+    | "firstName"
+    | "lastName"
+    | "gender"
+    | "dateOfBirth"
+    | "height"
+    | "description"
+    | "plays"
+    | "courtPosition"
+    | "telegram"
+    | "instagram"
+    | "whatsapp"
+  >
+> &
+  Record<string, unknown>;
+
+export interface UserSearchParams {
+  /** Sent as `tournament_id`. */
+  tournamentId?: number;
+  page?: number;
+  limit?: number;
+}
+
+/** TODO: shape unknown — seen only in web bundle, no capture. */
+export type UserSearchItem = Record<string, unknown>;
+
+/** `GET /v2/users/search`. */
+export interface UserSearchResponse {
+  search_result: UserSearchItem[];
+}
+
+export interface SmsVerificationParams {
+  phone?: string;
+}
+
+export type OAuthProvider = "google" | "apple";
 
 export interface RegisterDeviceBody {
   /** FCM push token. */
