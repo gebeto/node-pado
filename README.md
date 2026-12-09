@@ -102,19 +102,8 @@ Things about the API that you would otherwise trip over:
 ## 📦 Installation
 
 ```bash
-git clone http://github.com/gebeto/node-pado
-cd node-pado
-bun install
+bun install http://github.com/gebeto/node-pado
 ```
-
-Use it from another project:
-
-```bash
-bun add ../node-pado          # local path
-# or: bun add git+https://<your-git-host>/node-pado.git
-```
-
-…or just copy `src/` into your app; it has no dependencies.
 
 Make sure the consuming project's `tsconfig.json` includes web types:
 
