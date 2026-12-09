@@ -249,18 +249,21 @@ import type { User, Tournament, Club, InternalClub, Community, Paginated } from 
 │   ├── index.ts              # public exports
 │   └── types/                # all request/response types
 ├── test/
+│   ├── helpers.ts            # mock fetch, placeholder JWTs, request parsing
 │   ├── *.test.ts             # tests
+│   └── types.check.ts        # type-level checks (run by tsc)
+└── openspec/                 # OpenSpec specs and changes
 ```
 
 ## 🧪 Testing
 
 ```bash
-bun test            # replay tests
-bun run typecheck   # tsc --noEmit, including captured JSON vs. types
+bun test            # unit tests (mock fetch, no network)
+bun run typecheck   # tsc --noEmit, including test/types.check.ts
 ```
 
-- **`bun test`** sends every request from the Charles capture through the matching `PadoClient` method, using a mock `fetch`. Each test checks the HTTP method, path, query string, headers and request body against what the app sent, and checks that the captured response comes back unchanged. It also covers the `401 → refresh → retry` flow and `PadoApiError`.
-- **`bun run typecheck`** imports real captured responses in `test/types.check.ts` and checks each one with `satisfies User`, `satisfies Tournament[]`, and so on. If the server shape and the types drift apart, the typecheck fails.
+- **`bun test`** runs every `PadoClient` method against a mock `fetch` that records each request. The tests check the HTTP method, path, query string, headers and JSON body. They also cover response parsing, `PadoApiError`, the `401 → refresh → retry` flow (including one shared refresh for concurrent calls), token helpers, and browser-mode cookie handling. All data is synthetic placeholder data, and no network calls are made.
+- **`bun run typecheck`** also compiles `test/types.check.ts`. That file uses `@ts-expect-error` and type assertions to pin down the public types: raw field names such as `user_status`, open enum unions, the internal/external `Club` union, the pagination envelope, and the placeholder types. If a type is loosened or renamed, the typecheck fails.
 
 ## ⚖️ Disclaimer
 

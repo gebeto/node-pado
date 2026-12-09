@@ -1,0 +1,35 @@
+# Spec Delta
+
+## Purpose
+
+Covers how the user is kept informed: the in-app notification inbox, unread chat counts, and registration of device push tokens (FCM and iOS Live Activities).
+
+## ADDED Requirements
+
+### Requirement: Notification inbox
+`notifications.list(params)` SHALL send `GET /notifications` with `page=1` and `limit=50` by default. Given values override these. It resolves to a paginated list of notifications that also includes `unreadCount`.
+
+#### Scenario: Default page
+- **WHEN** `notifications.list()` is called
+- **THEN** the query is `page=1&limit=50`
+
+### Requirement: Unread chat count
+`chats.countUnread({ type? })` SHALL send `GET /chats/count-unread?type=<type>`. `type` defaults to `PERSONAL`. It resolves to `{ total }`.
+
+#### Scenario: Default chat type
+- **WHEN** `chats.countUnread()` is called
+- **THEN** a `GET /chats/count-unread?type=PERSONAL` is sent
+
+### Requirement: Push device registration
+`users.registerDevice({ token })` SHALL send `POST /users/device` with the FCM token as the JSON body. It resolves to whatever the server returns, which is empty in practice.
+
+#### Scenario: Register FCM token
+- **WHEN** `users.registerDevice({ token: "fcm-token" })` is called
+- **THEN** a `POST /users/device` is sent with body `{"token":"fcm-token"}`
+
+### Requirement: Live Activity token registration
+`liveActivities.registerPushToStartToken(body)` SHALL send `POST /live-activities/push-to-start-token` with a JSON body containing `token`, `deviceId`, `attributesType`, `bundleEnv` and `frequentPushesEnabled`.
+
+#### Scenario: Register push-to-start token
+- **WHEN** `liveActivities.registerPushToStartToken({ token: "ab12", deviceId: "dev", attributesType: "PadoMatchAttributes", bundleEnv: "production", frequentPushesEnabled: true })` is called
+- **THEN** a `POST /live-activities/push-to-start-token` is sent with that object as its JSON body

@@ -52,7 +52,12 @@ Default to Bun instead of Node.js:
 │       ├── communities.ts   # Community, CommunityDetails, CommunityPlayer, CommunityAdmin, CommunityRules, CommunityChat, CommunityRace
 │       └── misc.ts          # Coach, Camp, AppNews, Notification(s), Wallet, SoftUpdate, Assistant*, PushToStartTokenBody, PadoTokens, placeholders
 ├── test/
-│   └── PadoClient.test.ts   # currently EMPTY (see Testing)
+│   ├── helpers.ts           # mockClient (recording mock fetch), json(), q(), fakeJwt(), parseCall()
+│   ├── PadoClient.test.ts   # client-configuration, http-transport, session-auth
+│   ├── endpoints.test.ts    # every endpoint namespace
+│   ├── browser.test.ts      # browser mode (fresh module import with a global `document`)
+│   └── types.check.ts       # type-level checks, compiled by `bun run typecheck`
+├── openspec/                # OpenSpec: specs/ (current behavior) and changes/
 ├── tsconfig.json            # strict, lib ESNext+DOM+DOM.Iterable, bundler resolution, resolveJsonModule
 ├── README.md                # user-facing docs
 ├── AGENTS.md                # this file (CLAUDE.md imports it)
@@ -215,13 +220,16 @@ To derive types from a capture: group entries by method + path (numeric segments
 
 ## Testing
 
-- **Current state**: `test/PadoClient.test.ts` is **empty**. The capture-based harness was removed together with the capture data. `README.md` still describes it, so that section is stale.
-- **How the tests were built, to rebuild them when a capture is available locally:**
+- **Current state**: capture-free unit tests cover every scenario in the OpenSpec specs.
+  - `test/helpers.ts`: `mockClient(options, replies | handler)` builds a `PadoClient` whose `fetch` records each call. It answers from a queue of `Response`s, or from a routing handler, which is useful for concurrency. When the queue is empty it answers `200 {}`. `call(n)` returns method, path, sorted `query`, lower-cased `headers` and parsed `body`. `q({...})` builds sorted query entries to compare against. `fakeJwt({...})` builds an unsigned placeholder token.
+  - `test/browser.test.ts`: the client detects a browser once, at module load. This test sets `globalThis.document` and imports `src/PadoClient.ts?browser=<ts>` to get a fresh module instance.
+  - `test/types.check.ts` is never run. `tsc` compiles it, so every `@ts-expect-error` in it must stay an error.
+- **Capture-replay tests** were removed together with the capture data. To rebuild them when a capture is available locally:
   - A loader reads the capture entries (meta + req + res, with gunzip as described above).
   - A `callFor(client, entry)` function maps each captured method + path + query to the typed client call.
   - The client gets a mock `fetch` through the `fetch` option, and the test asserts the HTTP method, path, query (compared sorted), headers (`authorization`, `app-version`, `app-locale`, `user-type`, `accept`, `cookie`), JSON body, and that the parsed result equals the captured response.
   - Extra cases: `401 → refresh → retry` with concurrent calls deduplicated to one refresh, the captured `403` → `PadoApiError`, `currentUserId`/`socketUrl`, and the club union discriminator.
-  - Type-level check: a `test/types.check.ts` imported real `*-res.json` files (`resolveJsonModule` is on) and checked each one with `satisfies User`, `satisfies Tournament[]`, etc., so `tsc` fails when the types drift from real data.
+  - Type-level check: a separate local-only check file imported real `*-res.json` files (`resolveJsonModule` is on) and checked each one with `satisfies User`, `satisfies Tournament[]`, etc., so `tsc` fails when the types drift from real data.
 - **Tests that don't depend on the capture** (always add these): mock `fetch` and use synthetic, placeholder data. Never commit real responses as fixtures (see Security).
 
 ## Security and privacy
@@ -233,8 +241,7 @@ To derive types from a capture: group entries by method + path (numeric segments
 
 ## Known gaps / TODO
 
-- Test suite is empty. Restore capture-free tests, and the replay tests when a capture is available.
-- `README.md` Testing and Contributing sections reference the removed `test/capture.ts` and `test/types.check.ts`.
+- Capture-replay tests are not restored yet. Rebuild them when a capture is available locally. The capture-free unit tests are in place.
 - Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`.
 - No login endpoint, and the success shape of `update-tokens` is unverified.
 - No socket.io client.
