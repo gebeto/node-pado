@@ -11,11 +11,14 @@ import type {
   PadoClient,
   PagedResult,
   Paginated,
+  PriceSlot,
   TopClubsResponse,
   Tournament,
+  TournamentBase,
   TournamentStatus,
   User,
   UserSearchResponse,
+  WorkingHours,
 } from "../index.ts";
 
 type Equal<A, B> =
@@ -136,4 +139,33 @@ export async function voidWrites() {
   const r2 = await client.reviews.delete(1);
   const r3 = await client.auth.logout();
   assertType<Equal<typeof r1 | typeof r2 | typeof r3, void>>(true);
+}
+
+// Namespaces are read-only.
+export function readonlyNamespaces() {
+  // @ts-expect-error — namespaces cannot be reassigned
+  client.users = {} as any;
+}
+
+// Fields seen as null are typed as their value type plus null.
+export function nullableFields() {
+  const none: User["description"] = null;
+  const some: User["description"] = "Placeholder bio";
+  return [none, some];
+}
+
+// Weekday casing: lowercase in working hours, capitalized in price slots.
+export function weekdayCasing(slot: PriceSlot) {
+  const hours: WorkingHours = { day: "monday", isOpen: true, openTime: null, closeTime: null };
+  const days: PriceSlot["days"] = ["Monday"];
+  return [hours, days, slot.days];
+}
+
+// Feed tournaments extend the embedded TournamentBase.
+export function tournamentHierarchy(t: Tournament, base: TournamentBase) {
+  const takesBase = (_: TournamentBase) => {};
+  takesBase(t);
+  t.players;
+  // @ts-expect-error — embedded tournaments have no players list
+  base.players;
 }

@@ -81,6 +81,22 @@ describe("client-configuration", () => {
     expect(call().headers["x-test"]).toBe("client");
   });
 
+  test("detached namespace method keeps working", async () => {
+    const { client, call } = mockClient({ baseUrl: "https://example.test" });
+    const { getById } = client.users;
+    await getById(1);
+    expect(call().method).toBe("GET");
+    expect(call().url.href).toBe("https://example.test/v2/users/1");
+  });
+
+  test("call options after defaulted params", async () => {
+    const { client, call } = mockClient();
+    const controller = new AbortController();
+    await client.app.getNews(undefined, { signal: controller.signal });
+    expect(call().query).toEqual(q({ limit: 10, page: 1 }));
+    expect(call().init.signal).toBe(controller.signal);
+  });
+
   describe("pluggable fetch", () => {
     const original = globalThis.fetch;
     afterEach(() => {

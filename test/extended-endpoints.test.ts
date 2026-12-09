@@ -386,6 +386,16 @@ describe("court-booking", () => {
     await client.bookings.listEquipment({ internalClubId: 5, sports: ["padel", "tennis"] });
     expect(call().url.search).toBe("?internalClubId=5&sports=padel%2Ctennis");
   });
+
+  test("equipment: hidden items returned", async () => {
+    const items = [
+      { id: 1, name: "Racket", isVisible: true },
+      { id: 2, name: "Balls", isVisible: false },
+    ];
+    const { client } = mockClient({}, [json(items)]);
+    const res = await client.bookings.listEquipment({ internalClubId: 5 });
+    expect(res).toEqual(items);
+  });
 });
 
 // ---------------------------------------------------------------------------
