@@ -6,7 +6,7 @@ The project adopted OpenSpec after `PadoClient` already existed, so `openspec/sp
 
 ## What Changes
 
-- Record the current, observed behavior of the `pado-api` library as requirements with scenarios. Each one points at the code that implements it.
+- Record the current, observed behavior of the `node-pado` library as requirements with scenarios. Each one points at the code that implements it.
 - No runtime behavior changes. Nothing in `src/` is modified.
 - Add capture-free tests in `test/PadoClient.test.ts` that check the recorded scenarios with a mock `fetch` and placeholder data. This makes the baseline verifiable and closes the "empty test suite" gap that `AGENTS.md` lists.
 - Archive the change so the specs move into `openspec/specs/`.

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pado-api",
+      "name": "node-pado",
       "devDependencies": {
         "@types/bun": "latest",
       },

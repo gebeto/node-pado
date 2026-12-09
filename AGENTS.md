@@ -7,7 +7,7 @@ Guidance for coding agents working in this repo.
 - **What**: unofficial, dependency-free, fully typed TypeScript client (`PadoClient`) for the Pado padel/tennis app backend at `https://api.pado.app` (Express server).
 - **Origin**: reverse-engineered from a Charles Proxy capture of the Pado **iOS app v2.0.6**. Covers **37 endpoints**. No official docs exist.
 - **Runtime**: anywhere with `fetch`: Bun, Node 18+, browsers, React Native.
-- **Repo**: `github.com/gebeto/node-pado`. The package name in `package.json` is `pado-api`, and the README brands it `node-pado`.
+- **Repo**: `github.com/gebeto/node-pado`. The package name in `package.json` is `node-pado`, and the README brands it `node-pado`.
 - **Distribution**: TypeScript source is shipped as-is. `package.json` has `"exports": {".": "./index.ts"}` and `"types": "index.ts"`. There is no build step.
 
 ## Tooling: use Bun
@@ -245,4 +245,3 @@ To derive types from a capture: group entries by method + path (numeric segments
 - Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`.
 - No login endpoint, and the success shape of `update-tokens` is unverified.
 - No socket.io client.
-- Package name mismatch: `pado-api` in `package.json` vs `node-pado` in the README and repo.
