@@ -121,17 +121,17 @@ export interface ListUsersParams extends PaginationParams {
   search?: string;
 }
 
-// ---- Account (web bundle) -------------------------------------------------
+// ---- Account -----------------------------------------------------------------------------------------------
 
 export type RatingScale = OpenUnion<"ELO">;
 
-/** Body of `POST /v2/auth/login`. Field names are a guess (built in another web chunk). */
+/** Body of `POST /v2/auth/login`. Field names not confirmed. */
 export type LoginBody = { email?: string; password?: string } & Record<
   string,
   unknown
 >;
 
-/** Body of `POST /v2/auth/registration`. Field names are a guess. */
+/** Body of `POST /v2/auth/registration`. Field names not confirmed. */
 export type RegistrationBody = {
   email?: string;
   password?: string;
@@ -141,7 +141,7 @@ export type RegistrationBody = {
 
 /**
  * Response of login / registration.
- * **Guess**: the web app stores a user plus an access token, but no response was captured.
+ * TODO: response shape not confirmed (expected: a user plus an access token).
  */
 export interface AuthSessionResponse {
   accessToken?: string;
@@ -176,7 +176,7 @@ export interface UserSearchParams {
   limit?: number;
 }
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type UserSearchItem = Record<string, unknown>;
 
 /** `GET /v2/users/search`. */

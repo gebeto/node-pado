@@ -89,7 +89,7 @@ export function placeholders() {
   return match;
 }
 
-// ---- Web-bundle endpoints ---------------------------------------------------
+// ---- Additional endpoints --------------------------------------------------
 
 // Paged unified clubs: flat envelope, items narrow on `type`.
 export async function pagedClubs() {

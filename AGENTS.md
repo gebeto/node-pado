@@ -5,8 +5,7 @@ Guidance for coding agents working in this repo.
 ## Project overview
 
 - **What**: unofficial, dependency-free, fully typed TypeScript client (`PadoClient`) for the Pado padel/tennis app backend at `https://api.pado.app` (Express server).
-- **Origin**: reverse-engineered from a Charles Proxy capture of the Pado **iOS app v2.0.6**. Covers **37 endpoints** from the capture, plus **71** from the web bundle (see below), 108 in total. No official docs exist.
-- **Second source**: the pado.app web client's public JS bundle (`/_next/static/chunks/4971-b8a1dada3b9b275d.js`, read 2026-12-09). It lists the web API layer: endpoint paths, methods and query builders, but **no response types**. Endpoints taken only from it have placeholder response types until a capture confirms them.
+- **Coverage**: **108 endpoints**. No official docs exist. Endpoints whose response shape is not confirmed use placeholder types marked `TODO: response shape not confirmed`.
 - **Runtime**: anywhere with `fetch`: Bun, Node 18+, browsers, React Native.
 - **Repo**: `github.com/gebeto/node-pado`. The package name in `package.json` is `node-pado`, and the README brands it `node-pado`.
 - **Distribution**: TypeScript source is shipped as-is. `package.json` has `"exports": {".": "./index.ts"}` and `"types": "index.ts"`. There is no build step.
@@ -52,15 +51,15 @@ Default to Bun instead of Node.js:
 │       ├── tournaments.ts   # TournamentBase, Tournament, TournamentPlayer, PaymentObj, Recurrence, RecurringTemplate
 │       ├── communities.ts   # Community, CommunityDetails, CommunityPlayer, CommunityAdmin, CommunityRules, CommunityChat, CommunityRace
 │       ├── misc.ts          # Coach, Camp, AppNews, Notification(s), Wallet, SoftUpdate, Assistant*, PushToStartTokenBody, PadoTokens, placeholders
-│       ├── booking.ts       # slots, ClubBookingsResponse, PricePreviewBody, Equipment, payment placeholders (web bundle)
-│       ├── leagues.ts       # Champions/Team League placeholders (web bundle)
-│       ├── locations.ts     # /locations/* items, CountryStats (web bundle)
-│       └── analytics.ts     # AnalyticsParams, AnalyticsData, TopClubsResponse (web bundle)
+│       ├── booking.ts       # slots, ClubBookingsResponse, PricePreviewBody, Equipment, payment placeholders
+│       ├── leagues.ts       # Champions/Team League placeholders
+│       ├── locations.ts     # /locations/* items, CountryStats
+│       └── analytics.ts     # AnalyticsParams, AnalyticsData, TopClubsResponse
 ├── test/
 │   ├── helpers.ts           # mockClient (recording mock fetch), json(), q(), fakeJwt(), parseCall()
 │   ├── PadoClient.test.ts   # client-configuration, http-transport, session-auth
-│   ├── endpoints.test.ts    # every endpoint namespace (iOS capture)
-│   ├── web-endpoints.test.ts # endpoints from the web bundle
+│   ├── endpoints.test.ts    # core endpoint namespaces
+│   ├── extended-endpoints.test.ts # additional endpoints (account, booking, catalog, leagues, analytics, …)
 │   ├── browser.test.ts      # browser mode (fresh module import with a global `document`)
 │   └── types.check.ts       # type-level checks, compiled by `bun run typecheck`
 ├── openspec/                # OpenSpec: specs/ (current behavior) and changes/
@@ -106,7 +105,7 @@ Gitignored: `node_modules`, `*.zip`, `*.chlz`, `.env*`, `dist`, `out`.
   - `currentUserId` (JWT `sub`)
   - `users.me()`
   - `socketUrl()` → `wss://…/socket.io/?transport=websocket&token=…`
-- Default headers (these mimic the iOS app):
+- Default headers:
   - `Accept: application/json`
   - `app-version`, `app-locale`, `user-type`
   - `Authorization: Bearer <access>`
@@ -135,8 +134,8 @@ Gitignored: `node_modules`, `*.zip`, `*.chlz`, `.env*`, `dist`, `out`.
 | Namespace | Method | HTTP | Returns |
 |---|---|---|---|
 | `auth` | `updateTokens()` | `POST /auth/update-tokens` | `UpdateTokensResponse` |
-| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (guess) |
-| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` (guess) |
+| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (unconfirmed) |
+| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` (unconfirmed) |
 | | `logout()` | `POST /auth/logout` (clears stored tokens on success) | `void` |
 | | `me()` | `GET /v2/auth/me` | `User` |
 | | `oauthUrl(provider, { state? })` | URL of `/auth/google` or `/auth/apple` (`state=web`); no request | `string` |
@@ -247,42 +246,25 @@ Defaults the client applies, matching the app:
 ## API quirks and gotchas
 
 - **`communityIds` format differs by endpoint.** `/open-match/typed` takes a JSON array of strings (`communityIds=["171"]`). `/v3/tournament/typed` and `/v2/tournament` take a comma-joined list (`communityIds=171`). On `/v2/tournament`, `format` is sent as repeated keys in the same request. The client takes `number[]` in both places and formats it per endpoint.
-- **Array query format differs by source.** iOS endpoints comma-join arrays (`entityTypes=COMMUNITY,INTERNAL_CLUB`), which is the default. Web-bundle endpoints mostly use repeated keys (`clubIds=1&clubIds=2`, axios `indexes: null`); request it with `arrayFormat: "repeat"` on `request()` (or the 4th argument of the private `get`). A few web call sites still comma-join: `communityIds` on `/v2/tournament`, `sports` on `/bookings/equipments`, `sources` on `/analytics/date-range`. When one endpoint mixes both, pre-join the comma field into a string and use `repeat`.
-- **Equipment filter.** `GET /bookings/equipments` takes `courtId` *or* `sports` (comma-joined); when `courtId` is given the client drops `sports`, as the web app does. The web app also hides items with `isVisible: false` client-side; the client returns them all.
-- **Analytics params.** Analytics methods drop `""`, `null` and `undefined` filter values before sending (the web app does the same). Their filter keys are not shown in the bundle, so params are an open record. Expect `403` without an admin / club-owner role.
+- **Array query format differs by endpoint.** Comma-joined arrays (`entityTypes=COMMUNITY,INTERNAL_CLUB`) are the default. Many newer endpoints (bookings, slots, unified clubs, leagues, coaches, analytics) use repeated keys (`clubIds=1&clubIds=2`); request it with `arrayFormat: "repeat"` on `request()` (or the 4th argument of the private `get`). Some of those still comma-join specific fields: `communityIds` on `/v2/tournament`, `sports` on `/bookings/equipments`, `sources` on `/analytics/date-range`. When one endpoint mixes both, pre-join the comma field into a string and use `repeat`.
+- **Equipment filter.** `GET /bookings/equipments` takes `courtId` *or* `sports` (comma-joined); when `courtId` is given the client drops `sports`. Items with `isVisible: false` are meant to be hidden; the client returns them all.
+- **Analytics params.** Analytics methods drop `""`, `null` and `undefined` filter values before sending. Their filter keys are not confirmed, so params are an open record. Expect `403` without an admin / club-owner role.
 - **Coaches `rating`** is sent with one decimal place (`rating=0.0`), via `toFixed(1)`.
-- **`/unified-clubs` unfiltered is about 5 MB** (1,700+ clubs). Charles truncated its gzip body. Always pass `countryIds`/`cityIds`.
+- **`/unified-clubs` unfiltered is about 5 MB** (1,700+ clubs). Always pass `countryIds`/`cityIds`.
 - **Club union.** `type: "internal"` clubs have `clubName`, `community` (sport), `streetAddress`, `postalCode`, `isFeatured`, `createdBy`, `rules: ClubRules`, `priceSlots`, `receptionWorkingHours`. `type: "external"` clubs have `name`, `address`, `numberCourts`, `source`, `externalId`, `parserName`, `bookingSystem`, `bookingUrl`, `status`. `compositeId` is `int-<id>` or `ext-<id>`.
 - **Working hours.** Clubs use lowercase weekday names (`monday`). `PriceSlot.days` uses capitalized names (`Monday`).
 - **Tournament shapes.** `Tournament` (from `/typed`) extends `TournamentBase` (embedded in `CommunityDetails.tournaments`). It adds `community`, `currency`, `paymentObj`, `players`, `recurrence`, `recurringTemplate`, `user_status`, `userActionStatus`, `isRegistrationOpen`, and more.
 - **Auth.**
-  - No login or sign-up request was captured. `auth.login`/`auth.register` (`POST /v2/auth/login`, `/v2/auth/registration`) come from the web bundle; they send no Bearer token, never auto-refresh, and store any tokens found in the body or `Set-Cookie`. Tokens can also come from an existing app session.
+  - `auth.login`/`auth.register` (`POST /v2/auth/login`, `/v2/auth/registration`) have unconfirmed request bodies and responses; they send no Bearer token, never auto-refresh, and store any tokens found in the body or `Set-Cookie`. Tokens can also come from an existing app session.
   - Both tokens are HS256 JWTs with payload `{ sub: userId, email, role, iat, exp }`. The access token lives about 1 year and the refresh token about 1.6 years.
-  - `POST /auth/update-tokens` has an empty body and sends the refresh token in a cookie. The only captured response was `403 {"message":"Non-real user cannot authenticate","error":"Forbidden","statusCode":403}`, so `UpdateTokensResponse` is a **guess**.
-- **Error body**: `{ statusCode, message: string | string[], error }`. Responses also carry an `x-min-app-version` header (`1.4.12` at capture time).
-- **Websocket.** The app opens `wss://api.pado.app/socket.io/?transport=websocket&token=<accessToken>`. No messages were captured, so there is no socket client yet.
+  - `POST /auth/update-tokens` has an empty body and sends the refresh token in a cookie. Its success response is not confirmed, so `UpdateTokensResponse` is **unconfirmed**. A known failure is `403 {"message":"Non-real user cannot authenticate","error":"Forbidden","statusCode":403}`.
+- **Error body**: `{ statusCode, message: string | string[], error }`. Responses also carry an `x-min-app-version` header (e.g. `1.4.12`).
+- **Websocket.** The app opens `wss://api.pado.app/socket.io/?transport=websocket&token=<accessToken>`. Its message format is not documented, so there is no socket client yet.
 - **Responses seen only as empty lists**: bookings, open matches (all types), training items, community races, assistant conversations. Also `home_all` tournaments and `admin` communities, which are assumed to be `Tournament[]` / `Community[]`.
-
-## Charles capture format (`.chlz`)
-
-A `.chlz` file is a zip. Unzip it into its own directory: captures are gitignored and must never be committed. Each entry `N` has:
-
-- `N-meta.json`:
-  - `method`, `host`
-  - `request.header.firstLine`, e.g. `GET /v2/users/123 HTTP/1.1`
-  - `request.header.headers[]` (`{name, value}`)
-  - `response.header.headers[]`
-  - `CONNECT` and `/socket.io` entries can be skipped.
-- `N-req.json`: request body, if any.
-- `N-res.json`: plain response body.
-- `N-res-enc.dat`: gzip response body. Charles writes it without the gzip trailer, so decompress with `zlib.gunzipSync(buf, { finishFlush: constants.Z_SYNC_FLUSH })` (Node/Bun) or `zlib.decompressobj(31)` (Python). Large bodies may be truncated. To recover a truncated JSON array, parse its elements one by one with `JSONDecoder.raw_decode`.
-- `N-res.dat`: empty or non-JSON body.
-
-To derive types from a capture: group entries by method + path (numeric segments → `:id`, plus the `type` query param), merge the inferred JSON shapes across samples, mark a key optional when it is missing in some samples, and union `null` into a field's type when it is `null` in some samples. Collect the distinct short string values to build `OpenUnion` enums.
 
 ## Adding or extending an endpoint
 
-1. Capture the app flow with Charles (SSL proxying on `api.pado.app`). Save it as `.chlz` and unzip it outside version control.
+1. Confirm the endpoint's request and response against the live API (read-only, tokens from `.env`; see Security).
 2. Add or extend interfaces in the right `src/types/*.ts` file, following the conventions above. Export them through `src/types/index.ts` (barrel uses `export type *`).
 3. Add a method to the matching namespace in `PadoClient.ts`, or create a new `readonly` namespace. Typed params come first, `call?: CallOptions` comes last, and a JSDoc line names the endpoint.
 4. Add tests (see below), then run `bun run typecheck && bun test`.
@@ -290,30 +272,23 @@ To derive types from a capture: group entries by method + path (numeric segments
 
 ## Testing
 
-- **Current state**: capture-free unit tests cover every scenario in the OpenSpec specs.
+- **Current state**: unit tests cover every scenario in the OpenSpec specs.
   - `test/helpers.ts`: `mockClient(options, replies | handler)` builds a `PadoClient` whose `fetch` records each call. It answers from a queue of `Response`s, or from a routing handler, which is useful for concurrency. When the queue is empty it answers `200 {}`. `call(n)` returns method, path, sorted `query`, lower-cased `headers` and parsed `body`. `q({...})` builds sorted query entries to compare against. `fakeJwt({...})` builds an unsigned placeholder token.
   - `test/browser.test.ts`: the client detects a browser once, at module load. This test sets `globalThis.document` and imports `src/PadoClient.ts?browser=<ts>` to get a fresh module instance.
   - `test/types.check.ts` is never run. `tsc` compiles it, so every `@ts-expect-error` in it must stay an error.
-- **Capture-replay tests** were removed together with the capture data. To rebuild them when a capture is available locally:
-  - A loader reads the capture entries (meta + req + res, with gunzip as described above).
-  - A `callFor(client, entry)` function maps each captured method + path + query to the typed client call.
-  - The client gets a mock `fetch` through the `fetch` option, and the test asserts the HTTP method, path, query (compared sorted), headers (`authorization`, `app-version`, `app-locale`, `user-type`, `accept`, `cookie`), JSON body, and that the parsed result equals the captured response.
-  - Extra cases: `401 → refresh → retry` with concurrent calls deduplicated to one refresh, the captured `403` → `PadoApiError`, `currentUserId`/`socketUrl`, and the club union discriminator.
-  - Type-level check: a separate local-only check file imported real `*-res.json` files (`resolveJsonModule` is on) and checked each one with `satisfies User`, `satisfies Tournament[]`, etc., so `tsc` fails when the types drift from real data.
-- **Tests that don't depend on the capture** (always add these): mock `fetch` and use synthetic, placeholder data. Never commit real responses as fixtures (see Security).
+- **Always**: mock `fetch` and use synthetic, placeholder data. Never commit real responses as fixtures (see Security).
 
 ## Security and privacy
 
-- **Never commit** tokens, `.chlz`/`.zip` captures, `.env`, or `pado.ts`. `pado.ts` holds real hard-coded JWTs and is untracked; keep it that way. Captures and responses contain real JWTs, emails, phone numbers and names.
+- **Never commit** recorded API traffic, tokens, `.env`, or `pado.ts`. `pado.ts` holds real hard-coded JWTs and is untracked; keep it that way. Real responses contain real JWTs, emails, phone numbers and names.
 - For live runs, read tokens from `.env` (`PADO_ACCESS_TOKEN`, `PADO_REFRESH_TOKEN`). Bun loads it automatically.
 - Use only placeholder data in docs, examples and fixtures: no real names, emails, user IDs or tokens.
 - Use live calls sparingly and keep them read-only. This is an unofficial client for an undocumented API. Avoid the unfiltered `/unified-clubs`.
 
 ## Known gaps / TODO
 
-- Capture-replay tests are not restored yet. Rebuild them when a capture is available locally. The capture-free unit tests are in place.
-- Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`, plus most web-bundle responses (marked `TODO: shape unknown — seen only in web bundle`), e.g. `TournamentDetails`, `ClubReview`, `AvailableSlot`, `PricePreview`, league and analytics types.
-- Web-bundle endpoints have no capture-replay coverage. Request bodies for bookings, payments, tournament join and reviews are guesses (built in other web chunks).
+- Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`, plus many other responses (marked `TODO: response shape not confirmed`), e.g. `TournamentDetails`, `ClubReview`, `AvailableSlot`, `PricePreview`, league and analytics types.
+- Request bodies for bookings, payments, tournament join and reviews are not confirmed.
 - Write endpoints (bookings, payments, reviews, profile, consent) are tested with mock fetch only; never exercise them live.
-- Login, registration and `/v2/auth/me` come from the web bundle only. Their request bodies and the `AuthSessionResponse` shape are guesses, and the success shape of `update-tokens` is unverified.
+- Login, registration and `/v2/auth/me` are not confirmed against real responses. Their request bodies and the `AuthSessionResponse` shape are unconfirmed, and the success shape of `update-tokens` is unverified.
 - No socket.io client.

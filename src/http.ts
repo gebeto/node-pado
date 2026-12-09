@@ -13,8 +13,8 @@ export type Query = Record<string, QueryValue>;
 
 /**
  * How array query values are serialized:
- * - `comma` (default): `ids=1,2` — the iOS app's format.
- * - `repeat`: `ids=1&ids=2` — the web app's format (axios `indexes: null`).
+ * - `comma` (default): `ids=1,2` — the default for most endpoints.
+ * - `repeat`: `ids=1&ids=2` — required by some endpoints.
  */
 export type ArrayFormat = "comma" | "repeat";
 
@@ -58,7 +58,7 @@ export class PadoApiError extends Error {
 
 /**
  * Serialize query params: drops `undefined`/`null`. Arrays are joined with
- * commas by default (the iOS app's format, e.g. `entityTypes=COMMUNITY,INTERNAL_CLUB`),
+ * commas by default (e.g. `entityTypes=COMMUNITY,INTERNAL_CLUB`),
  * or sent as repeated keys with `arrayFormat: "repeat"` (`ids=1&ids=2`).
  */
 export function buildQuery(

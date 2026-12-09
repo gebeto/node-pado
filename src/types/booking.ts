@@ -1,8 +1,7 @@
 /**
  * Court booking: slots, bookings, payments, equipment.
  *
- * Source: the pado.app web bundle (no capture yet), so most response shapes
- * are placeholders marked TODO.
+ * Most response shapes are placeholders marked TODO.
  */
 import type { CourtType, Enrollment, OpenUnion, Sport } from "./common.ts";
 import type { Booking } from "./misc.ts";
@@ -12,7 +11,7 @@ export interface AvailableSlotsParams {
   clubIds?: number[];
   /** `YYYY-MM-DD`. */
   date?: string;
-  /** Minutes; the web app sends only 30–180. */
+  /** Minutes, typically 30–180. */
   duration?: number;
   timeFrom?: string;
   timeTo?: string;
@@ -35,7 +34,7 @@ export interface AvailableSlotsV2Params {
   cityId?: number;
 }
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type AvailableSlot = Record<string, unknown>;
 
 /** `GET /v2/bookings`. */
@@ -45,14 +44,14 @@ export interface ClubBookingsParams {
   to: string;
 }
 
-/** `GET /v2/bookings`. The web app filters out `status: "cancelled"` client-side. */
+/** `GET /v2/bookings`. May include `status: "cancelled"` bookings. */
 export interface ClubBookingsResponse {
   bookings: Booking[];
 }
 
 export type BookingStatus = OpenUnion<"cancelled">;
 
-/** Body of `POST /bookings`. Field names beyond the price-preview ones are a guess. */
+/** Body of `POST /bookings`. Field names beyond the price-preview ones are not confirmed. */
 export type CreateBookingBody = Partial<PricePreviewBody> &
   Record<string, unknown>;
 
@@ -61,7 +60,7 @@ export interface EquipmentSelection {
   quantity: number;
 }
 
-/** Body of `POST /bookings/price-preview` (fields evidenced by the web bundle). */
+/** Body of `POST /bookings/price-preview`. */
 export interface PricePreviewBody {
   courtId: number;
   startTime: string;
@@ -74,13 +73,13 @@ export interface PricePreviewBody {
   [key: string]: unknown;
 }
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type PricePreview = Record<string, unknown>;
 
-/** Body of `POST /bookings/initiate-payment` / `/tournament/initiate-payment`. Field names are a guess. */
+/** Body of `POST /bookings/initiate-payment` / `/tournament/initiate-payment`. Field names not confirmed. */
 export type InitiatePaymentBody = Record<string, unknown>;
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type PaymentInitiation = Record<string, unknown>;
 
 /** `GET /bookings/equipments`. `courtId` takes precedence over `sports`. */
@@ -93,10 +92,10 @@ export interface EquipmentParams {
   endTime?: string;
 }
 
-/** Rentable equipment item. Fields evidenced by the web bundle; the rest unknown. */
+/** Rentable equipment item. Known fields only; the rest are not confirmed. */
 export interface Equipment {
   id: number;
-  /** The web app hides items with `isVisible: false`. */
+  /** Items with `isVisible: false` are meant to be hidden; the client returns them all. */
   isVisible?: boolean;
   isRent?: boolean;
   maxAvailable?: number | null;

@@ -1,4 +1,4 @@
-// Endpoints taken from the pado.app web bundle. Mock fetch and placeholder data only.
+// Additional endpoints. Mock fetch and placeholder data only.
 import { describe, expect, test } from "bun:test";
 import { PadoApiError } from "../index.ts";
 import { fakeJwt, json, mockClient, q } from "./helpers.ts";

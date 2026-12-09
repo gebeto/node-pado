@@ -20,7 +20,7 @@
 
 [Pado](https://pado.app) is an app for padel and tennis players: club discovery and court booking, community leagues, americano / king-of-the-court tournaments, open matches, coaches, camps and more.
 
-**node-pado** wraps the Pado backend (`https://api.pado.app`) in one class, `PadoClient`. It covers all **37 endpoints** seen in a Charles Proxy capture of the iOS app (v2.0.6), plus **71 more** read from the pado.app web client's JS bundle (login, bookings, slots, payments, reviews, leagues, coaches, locations, analytics). Types for the captured endpoints are built from real server responses. Most web-bundle responses are placeholder types until a capture confirms them.
+**node-pado** wraps the Pado backend (`https://api.pado.app`) in one class, `PadoClient`. It covers **108 endpoints**: profiles, communities, tournaments, clubs, login, bookings, slots, payments, reviews, leagues, coaches, locations, analytics and more. Many response types are built from real server responses; the rest are marked as placeholders until their shape is confirmed.
 
 - 🧭 **Grouped methods**: `pado.users.getById()`, `pado.communities.getPlayers()`, `pado.tournaments.typed()`, …
 - 🧾 **Full types** for every request and response, with autocomplete for known values (sport, format, gender, …). Unknown new values from the server are still accepted.
@@ -86,18 +86,18 @@ External: Another Club → https://booking.example.com/club
 
 ## ⚠️ Special Gotchas
 
-Things found while reverse-engineering the API that you would otherwise trip over:
+Things about the API that you would otherwise trip over:
 
 - **Two formats for the same parameter.** `communityIds` is sent as a JSON array of strings (`["171"]`) on `/open-match/typed`, but comma-joined (`171,172`) on `/v3/tournament/typed` and `/v2/tournament`. The client takes `number[]` in both places and formats it correctly.
 - **`/unified-clubs` is huge.** Without filters it returns about 5 MB of JSON (1,700+ clubs). Always pass `countryIds` / `cityIds`.
 - **Two kinds of club.** `type: "internal"` clubs (bookable in Pado) have `clubName`, `rules`, `priceSlots`. `type: "external"` clubs have `name`, `numberCourts`, `bookingUrl`, `source`. Check `club.type` before reading club-specific fields.
-- **Login is unverified.** `auth.login()` / `auth.register()` come from the pado.app web bundle, not a capture, so their body fields and response shape are guesses. They store any `accessToken` / `refreshToken` they get back. You can also take tokens from an existing app session. The refresh token is sent as a `refreshToken` **cookie**. Browsers don't let scripts set the `Cookie` header, so in browsers the client uses `credentials: "include"` instead.
-- **Refresh response is unconfirmed.** Only a `403` was captured for `POST /auth/update-tokens`. The client reads `accessToken` from the response body and `refreshToken` from the body or the `Set-Cookie` header.
-- **Placeholder types.** `Booking`, `OpenMatch`, `Training`, `CommunityRace` and `AssistantConversation` are typed as `Record<string, unknown>`, because the capture only ever returned empty lists for them. Most endpoints from the web bundle are placeholders too, because the bundle has no types. Only fields the web code actually reads are typed (e.g. `PagedResult`, `search_result`, `bookings`, equipment `isRent` / `maxAvailable`).
-- **Two array formats.** Web-bundle endpoints send arrays as repeated keys (`clubIds=1&clubIds=2`), while the iOS endpoints comma-join them. The client picks the right one per endpoint. For `request()`, pass `arrayFormat: "repeat"` when you need it.
+- **Login is unverified.** The body fields and response shape of `auth.login()` / `auth.register()` are not confirmed. They store any `accessToken` / `refreshToken` they get back. You can also take tokens from an existing app session. The refresh token is sent as a `refreshToken` **cookie**. Browsers don't let scripts set the `Cookie` header, so in browsers the client uses `credentials: "include"` instead.
+- **Refresh response is unconfirmed.** The success response of `POST /auth/update-tokens` has not been confirmed. The client reads `accessToken` from the response body and `refreshToken` from the body or the `Set-Cookie` header.
+- **Placeholder types.** `Booking`, `OpenMatch`, `Training`, `CommunityRace` and `AssistantConversation` are typed as `Record<string, unknown>`, because only empty lists have been seen for them. Many other responses are placeholders too. Only confirmed fields are typed (e.g. `PagedResult`, `search_result`, `bookings`, equipment `isRent` / `maxAvailable`).
+- **Two array formats.** Most endpoints comma-join arrays (`entityTypes=COMMUNITY,INTERNAL_CLUB`), while others need repeated keys (`clubIds=1&clubIds=2`). The client picks the right one per endpoint. For `request()`, pass `arrayFormat: "repeat"` when you need it.
 - **Analytics need a privileged role.** `analytics.*` and `internalAnalytics.*` are admin / club-owner dashboards; expect `403` otherwise.
 - **Web types needed in your tsconfig.** `Response`, `AbortSignal` and friends come from `"lib": ["DOM"]`, `@types/node` (v18+) or `@types/bun`. Without one of them these show up as unknown.
-- **The client presents itself as the iOS app.** It sends `app-version: 2.0.6`, `app-locale: en` and `user-type: ios`, like the app does. All three can be changed in the options.
+- **Client identification headers.** By default the client sends `app-version: 2.0.6`, `app-locale: en` and `user-type: ios`. All three can be changed in the options.
 
 ## 📦 Installation
 
@@ -183,8 +183,8 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | Namespace | Method | Endpoint | Returns |
 |---|---|---|---|
 | `auth` | `updateTokens()` | `POST /auth/update-tokens` | `UpdateTokensResponse` |
-| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (guess) |
-| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` (guess) |
+| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (unconfirmed) |
+| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` (unconfirmed) |
 | | `logout()` | `POST /auth/logout` (clears stored tokens on success) | `void` |
 | | `me()` | `GET /v2/auth/me` | `User` |
 | | `oauthUrl(provider, { state? })` | URL of `/auth/google` or `/auth/apple` (`state=web`); no request | `string` |

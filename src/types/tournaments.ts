@@ -208,7 +208,7 @@ export interface Tournament extends TournamentBase {
   userActionStatus: UserActionStatus;
 }
 
-// ---- Web bundle: tournament search & play ----------------------------------
+// ---- Tournament search & play ----------------------------------------------
 
 /**
  * `GET /v2/tournament` filters. Keys are sent exactly as named (note the
@@ -221,7 +221,7 @@ export interface TournamentListParams {
   ratingTo?: number;
   format?: TournamentFormat[];
   enrollment?: Enrollment;
-  /** The web app sends `all`. */
+  /** Commonly `all`. */
   privacy?: OpenUnion<"all">;
   is_created_by_me?: boolean;
   is_show_filled_out?: boolean;
@@ -235,16 +235,16 @@ export interface TournamentListParams {
   limit?: number;
 }
 
-/** `GET /v2/tournament/:id`. TODO: shape unknown — seen only in web bundle, no capture. */
+/** `GET /v2/tournament/:id`. TODO: response shape not confirmed. */
 export type TournamentDetails = Record<string, unknown>;
 
-/** `GET /tournament/:id/stats`. TODO: shape unknown — seen only in web bundle, no capture. */
+/** `GET /tournament/:id/stats`. TODO: response shape not confirmed. */
 export type TournamentStats = Record<string, unknown>;
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type TournamentMatch = Record<string, unknown>;
 
-/** Body of `POST /tournament/add-player-with-position`. Field names are a guess. */
+/** Body of `POST /tournament/add-player-with-position`. Field names not confirmed. */
 export type JoinTournamentBody = {
   tournamentId?: number;
   position?: number;
@@ -252,7 +252,7 @@ export type JoinTournamentBody = {
 
 /**
  * Item of `GET /v2/tournament` and `/v2/communities/:id/tournaments`.
- * Only `status`, `startDate` and `timeTo` are evidenced by the web bundle; it
+ * Only `status`, `startDate` and `timeTo` are known fields; it
  * may well match {@link Tournament}, but that is unconfirmed.
  */
 export type TournamentListItem = {

@@ -238,9 +238,8 @@ export interface ClubLocation {
   states?: ClubLocationState[];
 }
 
-// ---- Web bundle: club catalog & reviews ------------------------------------
-// Response shapes below are placeholders unless noted: the web bundle shows
-// only endpoint paths and query builders.
+// ---- Club catalog & reviews ------------------------------------------------
+// Response shapes below are placeholders unless noted.
 
 /** Filters of `GET /v2/unified-clubs`, `/unified-clubs/price-grid` and `/unified-clubs/map`. Arrays use repeated keys. */
 export interface UnifiedClubsParams {
@@ -257,43 +256,43 @@ export interface UnifiedClubsParams {
   limit?: number;
 }
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type ClubMapItem = Record<string, unknown>;
 
-/** Item of `GET /unified-clubs/price-grid`. Only `compositeId` is evidenced. */
+/** Item of `GET /unified-clubs/price-grid`. Only `compositeId` is known. */
 export type PriceGridItem = { compositeId: string } & Record<string, unknown>;
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type ClubFacility = Record<string, unknown>;
 
-/** `GET /clubs/:id` — external club detail. TODO: shape unknown — seen only in web bundle, no capture. */
+/** `GET /clubs/:id` — external club detail. TODO: response shape not confirmed. */
 export type ExternalClubDetails = Record<string, unknown>;
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type InternalClubDetails = Record<string, unknown>;
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type InternalClubSport = Record<string, unknown>;
 
-/** `GET /internal-clubs` params. Keys are not shown in the web bundle. */
+/** `GET /internal-clubs` params. Accepted keys are not confirmed. */
 export type InternalClubsParams = Record<
   string,
   string | number | boolean | undefined
 >;
 
-/** `GET /internal-clubs/:id/marketing-consent`. Only `granted` is evidenced (from the PATCH body). */
+/** `GET /internal-clubs/:id/marketing-consent`. Only `granted` is known (same as the PATCH body). */
 export type MarketingConsent = { granted?: boolean } & Record<string, unknown>;
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type ClubReview = Record<string, unknown>;
 
-/** `GET /unified-clubs/:compositeId/reviews` params. Keys are not shown in the web bundle. */
+/** `GET /unified-clubs/:compositeId/reviews` params. Accepted keys are not confirmed. */
 export type ReviewListParams = { page?: number; limit?: number } & Record<
   string,
   string | number | boolean | undefined
 >;
 
-/** Body of review create / update. Field names are a guess. */
+/** Body of review create / update. Field names not confirmed. */
 export type ReviewBody = { rating?: number; text?: string } & Record<
   string,
   unknown

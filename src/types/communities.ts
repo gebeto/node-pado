@@ -143,5 +143,5 @@ export interface CommunityNotificationSettings {
   enabled: boolean;
 }
 
-/** TODO: shape unknown — only empty arrays were captured. */
+/** TODO: response shape not confirmed (only empty results seen). */
 export type CommunityRace = Record<string, unknown>;

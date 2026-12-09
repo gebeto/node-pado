@@ -122,7 +122,7 @@ export interface ListAllCoachesParams extends PaginationParams {
   languages?: string[];
 }
 
-/** `GET /coaches/:id`. TODO: shape unknown — seen only in web bundle, no capture. */
+/** `GET /coaches/:id`. TODO: response shape not confirmed. */
 export type CoachDetails = Record<string, unknown>;
 
 /** `GET /coaches/availability`. */
@@ -134,7 +134,7 @@ export interface CoachAvailabilityParams {
   onlyAvailable?: boolean;
 }
 
-/** TODO: shape unknown — seen only in web bundle, no capture. */
+/** TODO: response shape not confirmed. */
 export type CoachAvailability = Record<string, unknown>;
 
 // ---- Camps -----------------------------------------------------------------
@@ -276,7 +276,7 @@ export interface AssistantSuggestion {
   text: string;
 }
 
-/** TODO: shape unknown — only empty pages were captured. */
+/** TODO: response shape not confirmed (only empty results seen). */
 export type AssistantConversation = Record<string, unknown>;
 
 export interface AssistantParams {
@@ -297,11 +297,11 @@ export interface PushToStartTokenBody {
 
 // ---- Not-yet-observed entities --------------------------------------------
 
-/** TODO: shape unknown — only empty arrays were captured. */
+/** TODO: response shape not confirmed (only empty results seen). */
 export type Booking = Record<string, unknown>;
-/** TODO: shape unknown — only empty arrays were captured. */
+/** TODO: response shape not confirmed (only empty results seen). */
 export type OpenMatch = Record<string, unknown>;
-/** TODO: shape unknown — only empty pages were captured. */
+/** TODO: response shape not confirmed (only empty results seen). */
 export type Training = Record<string, unknown>;
 
 export type OpenMatchTypedType = OpenUnion<
@@ -329,7 +329,7 @@ export interface PadoTokens {
 
 /**
  * Response of `POST /auth/update-tokens`.
- * Only an error response was captured, so this shape is a best guess.
+ * TODO: response shape not confirmed.
  */
 export interface UpdateTokensResponse {
   accessToken?: string;

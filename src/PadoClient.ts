@@ -126,7 +126,7 @@ import type {
 export interface PadoClientOptions extends PadoTokens {
   /** Defaults to `https://api.pado.app`. */
   baseUrl?: string;
-  /** Sent as `app-version`. Defaults to `2.0.6` (the captured iOS build). */
+  /** Sent as `app-version`. Defaults to `2.0.6`. */
   appVersion?: string;
   /** Sent as `app-locale`. Defaults to `en`. */
   locale?: string;
@@ -153,7 +153,7 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 const DEFAULT_BASE_URL = "https://api.pado.app";
 
-/** Drop `undefined`, `null` and `""` values (the web app's analytics param cleaning). */
+/** Drop `undefined`, `null` and `""` values (analytics filter cleaning). */
 function clean(params: Query = {}): Query {
   const out: Query = {};
   for (const [k, v] of Object.entries(params))
@@ -422,7 +422,7 @@ export class PadoClient {
      * `POST /v2/auth/login` — email login. Sent without a Bearer token and
      * never auto-refreshed. Tokens found in the response (body or
      * `Set-Cookie`) are stored and reported via `onTokensRefreshed`.
-     * The response shape is a guess.
+     * The response shape is not confirmed.
      */
     login: (body: LoginBody, call?: CallOptions) =>
       this.startSession("/v2/auth/login", body, call),
@@ -647,7 +647,7 @@ export class PadoClient {
         call,
       ),
 
-    /** `GET /locations/states`. Params are not shown in the web bundle. */
+    /** `GET /locations/states`. Accepted params are not confirmed. */
     states: (params: Query = {}, call?: CallOptions) =>
       this.get<LocationStateItem[]>("/locations/states", params, call),
   };
