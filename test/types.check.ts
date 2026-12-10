@@ -31,6 +31,14 @@ import type {
   UserRecord,
   UserSearchResponse,
   WorkingHours,
+  AuthSessionResult,
+  PadoSession,
+  PadoTokens,
+} from "../index.ts";
+import {
+  AnonymousSession,
+  PadoClient as Client,
+  TokenSession,
 } from "../index.ts";
 
 type Equal<A, B> =
@@ -249,4 +257,27 @@ export function playerStats(stat: UserTournamentStatistic) {
   const played: string = stat.tournaments.tournamentsPlayed;
   const won: number | null = stat.matches.matchesWon;
   return [partner, played, won];
+}
+
+// ---- Sessions ----------------------------------------------------------------
+
+export function sessionTypes(result: AuthSessionResult) {
+  // @ts-expect-error — tokens are no longer client options; use a session
+  new Client({ accessToken: "A" });
+
+  const plain: PadoSession = {
+    getTokens: () => ({}),
+    setTokens: () => {},
+    clear: () => {},
+  };
+  const client = new Client({ session: plain });
+  // @ts-expect-error — the active session is read-only; use setSession
+  client.session = new AnonymousSession();
+  client.setSession(new TokenSession(result.tokens));
+
+  const t: PadoTokens = result.tokens;
+  const raw: string = result.access_token;
+  // @ts-expect-error — the server field stays snake_case
+  result.accessToken;
+  return [t, raw];
 }

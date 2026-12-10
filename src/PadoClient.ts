@@ -76,6 +76,7 @@ import type {
   ReviewListParams,
   UnifiedClubsParams,
   AuthSessionResponse,
+  AuthSessionResult,
   LoginBody,
   OAuthProvider,
   RatingScale,
@@ -136,8 +137,14 @@ import type {
   UserListItem,
   Wallet,
 } from "./types/index.ts";
+import { AnonymousSession, type PadoSession } from "./session.ts";
 
-export interface PadoClientOptions extends PadoTokens {
+export interface PadoClientOptions {
+  /**
+   * Where tokens come from. Defaults to a new `AnonymousSession` (no tokens).
+   * Pass a `TokenSession` for a signed-in user; swap later with `setSession`.
+   */
+  session?: PadoSession;
   /** Defaults to `https://api.pado.app`. */
   baseUrl?: string;
   /** Sent as `app-version`. Defaults to `2.0.6`. */
@@ -150,16 +157,12 @@ export interface PadoClientOptions extends PadoTokens {
   headers?: Record<string, string>;
   /** Custom fetch (React Native polyfills, tests, proxies…). */
   fetch?: FetchLike;
-  /** On 401, call `/auth/update-tokens` once and retry. Default `true`. */
-  autoRefresh?: boolean;
   /**
    * Send the refresh token as a `Cookie` header. Browsers forbid this header,
    * so the default is `true` outside browsers and `false` inside (where
    * `credentials: "include"` is used instead).
    */
   sendCookieHeader?: boolean;
-  /** Called whenever tokens change after a refresh — persist them here. */
-  onTokensRefreshed?: (tokens: PadoTokens) => void;
 }
 
 /** Minimal fetch signature so any runtime's implementation fits. */
@@ -198,6 +201,28 @@ function nonEmpty(value: string | undefined): string | undefined {
 function nonEmptyArr<T>(value: readonly T[] | undefined): readonly T[] | undefined {
   return value && value.length > 0 ? value : undefined;
 }
+/**
+ * Tokens from an auth response: `access_token`, else `accessToken` (body);
+ * `refreshToken` (body), else the `refreshToken` `Set-Cookie`.
+ */
+function extractTokens(res: Response, body: unknown): PadoTokens {
+  const b = (body && typeof body === "object" ? body : {}) as Record<
+    string,
+    unknown
+  >;
+  return {
+    accessToken:
+      typeof b.access_token === "string"
+        ? b.access_token
+        : typeof b.accessToken === "string"
+          ? b.accessToken
+          : undefined,
+    refreshToken:
+      (typeof b.refreshToken === "string" ? b.refreshToken : undefined) ??
+      readRefreshTokenCookie(res),
+  };
+}
+
 const isBrowser =
   typeof (globalThis as { document?: unknown }).document !== "undefined";
 
@@ -205,44 +230,44 @@ const isBrowser =
  * Typed client for the Pado (padel/tennis) API at `api.pado.app`.
  *
  * ```ts
- * const pado = new PadoClient({ accessToken, refreshToken });
+ * const pado = new PadoClient({
+ *   session: new TokenSession({ accessToken, refreshToken }),
+ * });
  * const me = await pado.users.getById(pado.currentUserId!);
  * ```
  */
 export class PadoClient {
   readonly baseUrl: string;
-  private accessToken?: string;
-  private refreshToken?: string;
+  private _session: PadoSession;
   private readonly opts: PadoClientOptions;
   private readonly fetchImpl: FetchLike;
-  private refreshing?: Promise<void>;
+  /** In-flight refresh, shared only by requests made under the same session. */
+  private refreshing?: { session: PadoSession; promise: Promise<void> };
 
   constructor(options: PadoClientOptions = {}) {
     this.opts = options;
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.accessToken = options.accessToken;
-    this.refreshToken = options.refreshToken;
+    this._session = options.session ?? new AnonymousSession();
     this.fetchImpl =
       options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
 
-  // ---- Token management ----------------------------------------------------
+  // ---- Session -------------------------------------------------------------
 
-  setTokens(tokens: PadoTokens): void {
-    if (tokens.accessToken !== undefined) this.accessToken = tokens.accessToken;
-    if (tokens.refreshToken !== undefined)
-      this.refreshToken = tokens.refreshToken;
+  /** The active session: tokens are read from and refreshed into it. */
+  get session(): PadoSession {
+    return this._session;
   }
 
-  getTokens(): PadoTokens {
-    return { accessToken: this.accessToken, refreshToken: this.refreshToken };
+  /** Replace the active session (e.g. after login, or to go anonymous). */
+  setSession(session: PadoSession): void {
+    this._session = session;
   }
 
-  /** Decoded (unverified) access-token payload. */
+  /** Decoded (unverified) payload of the session's access token. */
   get tokenPayload(): JwtPayload | undefined {
-    return this.accessToken
-      ? decodeJwt<JwtPayload>(this.accessToken)
-      : undefined;
+    const { accessToken } = this._session.getTokens();
+    return accessToken ? decodeJwt<JwtPayload>(accessToken) : undefined;
   }
 
   /** Current user's id, taken from the access token `sub` claim. */
@@ -253,7 +278,8 @@ export class PadoClient {
   /** URL for the socket.io websocket connection used by the app (chats, live updates). */
   socketUrl(): string {
     const ws = this.baseUrl.replace(/^http/, "ws");
-    return `${ws}/socket.io/?transport=websocket${this.accessToken ? `&token=${encodeURIComponent(this.accessToken)}` : ""}`;
+    const { accessToken } = this._session.getTokens();
+    return `${ws}/socket.io/?transport=websocket${accessToken ? `&token=${encodeURIComponent(accessToken)}` : ""}`;
   }
 
   // ---- Low-level request ---------------------------------------------------
@@ -268,7 +294,11 @@ export class PadoClient {
     return (await parseBody(res)) as T;
   }
 
-  private buildHeaders(options: RequestOptions): Record<string, string> {
+  private buildHeaders(
+    options: RequestOptions,
+    session: PadoSession,
+  ): Record<string, string> {
+    const { accessToken, refreshToken } = session.getTokens();
     const h: Record<string, string> = {
       Accept: "application/json",
       "app-version": this.opts.appVersion ?? "2.0.6",
@@ -278,10 +308,10 @@ export class PadoClient {
     };
     if (options.body !== undefined || options.skipAuth)
       h["Content-Type"] = "application/json";
-    if (!options.skipAuth && this.accessToken)
-      h.Authorization = `Bearer ${this.accessToken}`;
-    if (this.refreshToken && (this.opts.sendCookieHeader ?? !isBrowser)) {
-      h.Cookie = `refreshToken=${this.refreshToken}`;
+    if (!options.skipAuth && accessToken)
+      h.Authorization = `Bearer ${accessToken}`;
+    if (refreshToken && (this.opts.sendCookieHeader ?? !isBrowser)) {
+      h.Cookie = `refreshToken=${refreshToken}`;
     }
     return { ...h, ...options.headers };
   }
@@ -291,11 +321,12 @@ export class PadoClient {
     path: string,
     options: RequestOptions,
     retried = false,
+    session: PadoSession = this._session,
   ): Promise<Response> {
     const url = `${this.baseUrl}${path}${buildQuery(options.query, { arrayFormat: options.arrayFormat })}`;
     const res = await this.fetchImpl(url, {
       method,
-      headers: this.buildHeaders(options),
+      headers: this.buildHeaders(options, session),
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
@@ -306,10 +337,10 @@ export class PadoClient {
       res.status === 401 &&
       !retried &&
       !options.skipAuth &&
-      (this.opts.autoRefresh ?? true) &&
-      this.refreshToken
+      session.autoRefresh !== false &&
+      session.getTokens().refreshToken
     ) {
-      await this.refreshTokens();
+      await this.refreshTokens(session);
       return this.send(method, path, options, true);
     }
     if (!res.ok)
@@ -323,62 +354,55 @@ export class PadoClient {
     return res;
   }
 
-  /** Refresh tokens once, sharing the in-flight promise between concurrent callers. */
-  private refreshTokens(): Promise<void> {
-    this.refreshing ??= this.auth
-      .updateTokens()
-      .then(() => undefined)
-      .finally(() => {
-        this.refreshing = undefined;
-      });
-    return this.refreshing;
-  }
-
   /**
-   * Store `access_token` / `accessToken` (body) and `refreshToken` (body, else `Set-Cookie`)
-   * from an auth response. Returns whether any token was found.
+   * Refresh `session`'s tokens once, sharing the in-flight promise between
+   * concurrent callers of the same session.
    */
-  private storeTokensFrom(res: Response, body: unknown): boolean {
-    const b = (body && typeof body === "object" ? body : {}) as Record<
-      string,
-      unknown
-    >;
-    const tokens: PadoTokens = {
-      accessToken:
-        typeof b.access_token === "string"
-          ? b.access_token
-          : typeof b.accessToken === "string"
-            ? b.accessToken
-            : undefined,
-      refreshToken:
-        (typeof b.refreshToken === "string" ? b.refreshToken : undefined) ??
-        readRefreshTokenCookie(res),
+  private refreshTokens(session: PadoSession): Promise<void> {
+    if (this.refreshing?.session === session) return this.refreshing.promise;
+    const entry = {
+      session,
+      promise: this.updateTokensFor(session)
+        .then(() => undefined)
+        .finally(() => {
+          if (this.refreshing === entry) this.refreshing = undefined;
+        }),
     };
-    this.setTokens(tokens);
-    return tokens.accessToken !== undefined || tokens.refreshToken !== undefined;
+    this.refreshing = entry;
+    return entry.promise;
   }
 
-  /** Login / registration: unauthenticated POST, then store any returned tokens. */
+  /** `POST /auth/update-tokens` using and updating the given session. */
+  private async updateTokensFor(
+    session: PadoSession,
+    call?: CallOptions,
+  ): Promise<UpdateTokensResponse> {
+    const res = await this.send(
+      "POST",
+      "/auth/update-tokens",
+      { skipAuth: true, signal: call?.signal },
+      false,
+      session,
+    );
+    const body = ((await parseBody(res)) ?? {}) as UpdateTokensResponse;
+    session.setTokens(extractTokens(res, body));
+    session.onTokensRefreshed?.(session.getTokens());
+    return body;
+  }
+
+  /** Login / registration: unauthenticated POST; tokens are returned, never stored. */
   private async startSession(
     path: string,
     body: unknown,
     call?: CallOptions,
-  ): Promise<AuthSessionResponse> {
+  ): Promise<AuthSessionResult> {
     const res = await this.send("POST", path, {
       body,
       skipAuth: true,
       signal: call?.signal,
     });
     const parsed = ((await parseBody(res)) ?? {}) as AuthSessionResponse;
-    if (this.storeTokensFrom(res, parsed))
-      this.opts.onTokensRefreshed?.(this.getTokens());
-    return parsed;
-  }
-
-  /** Forget both tokens (`setTokens` ignores `undefined`, so it cannot clear). */
-  private clearTokens(): void {
-    this.accessToken = undefined;
-    this.refreshToken = undefined;
+    return { ...parsed, tokens: extractTokens(res, parsed) };
   }
 
   private get<T>(
@@ -426,25 +450,19 @@ export class PadoClient {
 
   readonly auth = {
     /**
-     * `POST /auth/update-tokens` — exchange the refresh token (sent as cookie)
-     * for new tokens. Stores the new tokens and fires `onTokensRefreshed`.
+     * `POST /auth/update-tokens` — exchange the session's refresh token (sent
+     * as cookie) for new tokens. Stores them in the active session and fires
+     * its `onTokensRefreshed`.
      */
-    updateTokens: async (call?: CallOptions): Promise<UpdateTokensResponse> => {
-      const res = await this.send("POST", "/auth/update-tokens", {
-        skipAuth: true,
-        signal: call?.signal,
-      });
-      const body = ((await parseBody(res)) ?? {}) as UpdateTokensResponse;
-      this.storeTokensFrom(res, body);
-      this.opts.onTokensRefreshed?.(this.getTokens());
-      return body;
-    },
+    updateTokens: (call?: CallOptions): Promise<UpdateTokensResponse> =>
+      this.updateTokensFor(this._session, call),
 
     /**
      * `POST /v2/auth/login` — email login. Sent without a Bearer token and
-     * never auto-refreshed. Resolves to `{ access_token, user }`; the access
-     * token (body) and refresh token (`Set-Cookie`) are stored and reported
-     * via `onTokensRefreshed`.
+     * never auto-refreshed; works on an anonymous client. Resolves to
+     * `{ access_token, user, tokens }`. Nothing is stored: `tokens` holds the
+     * access token (body) and refresh token (body or `Set-Cookie`), so call
+     * `client.setSession(new TokenSession(res.tokens))` to sign the client in.
      */
     login: (body: LoginBody, call?: CallOptions) =>
       this.startSession("/v2/auth/login", body, call),
@@ -454,13 +472,20 @@ export class PadoClient {
       this.startSession("/v2/auth/registration", body, call),
 
     /**
-     * `POST /auth/logout` — end the session. Stored tokens are cleared after
-     * a successful response. `onTokensRefreshed` is not called; clear any
-     * persisted tokens yourself.
+     * `POST /auth/logout` — end the session. After a successful response the
+     * active session's `clear()` is called (the session itself is kept).
+     * `onTokensRefreshed` is not called; clear any persisted tokens yourself.
      */
     logout: async (call?: CallOptions): Promise<void> => {
-      await this.send("POST", "/auth/logout", { signal: call?.signal });
-      this.clearTokens();
+      const session = this._session;
+      await this.send(
+        "POST",
+        "/auth/logout",
+        { signal: call?.signal },
+        false,
+        session,
+      );
+      session.clear();
     },
 
     /** `GET /v2/auth/me` — profile of the signed-in user. */

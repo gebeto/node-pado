@@ -1,7 +1,7 @@
 // Additional endpoints. Mock fetch and placeholder data only.
 import { describe, expect, test } from "bun:test";
-import { PadoApiError } from "../index.ts";
-import { fakeJwt, json, mockClient, q } from "./helpers.ts";
+import { AnonymousSession, PadoApiError, TokenSession } from "../index.ts";
+import { fakeJwt, json, mockClient, q, tokens } from "./helpers.ts";
 
 const empty = (status = 201) => new Response(null, { status });
 
@@ -11,7 +11,7 @@ const empty = (status = 201) => new Response(null, { status });
 
 describe("account-auth", () => {
   test("login posts JSON without Authorization", async () => {
-    const { client, call } = mockClient({ accessToken: fakeJwt() });
+    const { client, call } = mockClient(tokens({ accessToken: fakeJwt() }));
     const body = { email: "user@example.com", password: "secret" };
     await client.auth.login(body);
     expect(call().method).toBe("POST");
@@ -21,7 +21,7 @@ describe("account-auth", () => {
   });
 
   test("registration posts JSON without Authorization", async () => {
-    const { client, call } = mockClient({ accessToken: fakeJwt() });
+    const { client, call } = mockClient(tokens({ accessToken: fakeJwt() }));
     const body = { email: "user@example.com", password: "secret", firstName: "Test" };
     await client.auth.register(body);
     expect(call().method).toBe("POST");
@@ -30,20 +30,17 @@ describe("account-auth", () => {
     expect(call().headers.authorization).toBeUndefined();
   });
 
-  test("tokens in body are stored and reported once", async () => {
-    const seen: unknown[] = [];
-    const { client } = mockClient(
-      { onTokensRefreshed: (t) => seen.push(t) },
-      [json({ accessToken: "A", refreshToken: "R" })],
-    );
-    await client.auth.login({ email: "user@example.com", password: "secret" });
-    expect(client.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
-    expect(seen).toEqual([{ accessToken: "A", refreshToken: "R" }]);
+  const creds = { email: "user@example.com", password: "secret" };
+
+  test("tokens in body are returned, not stored", async () => {
+    const { client } = mockClient({}, [json({ accessToken: "A", refreshToken: "R" })]);
+    const res = await client.auth.login(creds);
+    expect(res.tokens).toEqual({ accessToken: "A", refreshToken: "R" });
+    expect(client.session.getTokens()).toEqual({});
   });
 
   test("server token format: access_token in body, refresh token in HttpOnly cookie", async () => {
-    const seen: unknown[] = [];
-    const { client } = mockClient({ onTokensRefreshed: (t) => seen.push(t) }, [
+    const { client } = mockClient({}, [
       json(
         { access_token: "A", user: { id: 1 } },
         {
@@ -53,75 +50,107 @@ describe("account-auth", () => {
         },
       ),
     ]);
-    await client.auth.login({ email: "user@example.com", password: "secret" });
-    expect(client.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
-    expect(seen).toEqual([{ accessToken: "A", refreshToken: "R" }]);
+    const res = await client.auth.login(creds);
+    expect(res.tokens).toEqual({ accessToken: "A", refreshToken: "R" });
   });
 
   test("snake-case access token wins over camelCase", async () => {
     const { client } = mockClient({}, [json({ access_token: "A1", accessToken: "A2" })]);
-    await client.auth.login({ email: "user@example.com", password: "secret" });
-    expect(client.getTokens().accessToken).toBe("A1");
+    const res = await client.auth.login(creds);
+    expect(res.tokens.accessToken).toBe("A1");
   });
 
-  test("login resolves to the body as sent", async () => {
+  test("login resolves to the body as sent plus tokens", async () => {
     const { client } = mockClient({}, [json({ access_token: "A", user: { id: 1 } })]);
-    const res = await client.auth.login({ email: "user@example.com", password: "secret" });
-    expect(res).toEqual({ access_token: "A", user: { id: 1 } } as never);
+    const res = await client.auth.login(creds);
+    expect(res).toEqual({
+      access_token: "A",
+      user: { id: 1 },
+      tokens: { accessToken: "A", refreshToken: undefined },
+    } as never);
   });
 
   test("refresh token from Set-Cookie", async () => {
     const { client } = mockClient({}, [
       json({ accessToken: "A" }, { headers: { "set-cookie": "refreshToken=R; Path=/" } }),
     ]);
-    await client.auth.register({ email: "user@example.com", password: "secret" });
-    expect(client.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
+    const res = await client.auth.register(creds);
+    expect(res.tokens.refreshToken).toBe("R");
   });
 
-  test("no tokens in response leaves state and skips callback", async () => {
+  test("no tokens in response yields empty tokens", async () => {
+    const { client } = mockClient({}, [json({})]);
+    const res = await client.auth.login(creds);
+    expect(res.tokens.accessToken).toBeUndefined();
+    expect(res.tokens.refreshToken).toBeUndefined();
+  });
+
+  test("login on an anonymous client keeps it anonymous", async () => {
+    const { client } = mockClient({}, [json({ access_token: "A", user: { id: 1 } })]);
+    const before = client.session;
+    await client.auth.login(creds);
+    expect(client.session).toBe(before);
+    expect(client.session).toBeInstanceOf(AnonymousSession);
+    expect(client.session.getTokens()).toEqual({});
+  });
+
+  test("login leaves the active session untouched", async () => {
     let called = 0;
     const { client } = mockClient(
-      { accessToken: "old", refreshToken: "oldR", onTokensRefreshed: () => called++ },
-      [json({})],
+      tokens({ accessToken: "A0", refreshToken: "R0", onTokensRefreshed: () => called++ }),
+      [json({ access_token: "A" })],
     );
-    await client.auth.login({ email: "user@example.com", password: "secret" });
-    expect(client.getTokens()).toEqual({ accessToken: "old", refreshToken: "oldR" });
+    await client.auth.login(creds);
+    expect(client.session.getTokens()).toEqual({ accessToken: "A0", refreshToken: "R0" });
     expect(called).toBe(0);
+  });
+
+  test("session built from the login result signs the client in", async () => {
+    const { client, call } = mockClient({}, [
+      json({ access_token: "A" }, { headers: { "set-cookie": "refreshToken=R; Path=/; HttpOnly" } }),
+    ]);
+    const res = await client.auth.login(creds);
+    client.setSession(new TokenSession(res.tokens));
+    await client.app.getCurrencies();
+    expect(call().headers.authorization).toBe("Bearer A");
+    expect(call().headers.cookie).toBe("refreshToken=R");
   });
 
   test("failed login throws without refresh", async () => {
     const { client, calls } = mockClient(
-      { accessToken: "old", refreshToken: "oldR" },
+      tokens({ accessToken: "old", refreshToken: "oldR" }),
       [json({ statusCode: 401, message: "Unauthorized" }, { status: 401 })],
     );
-    const err = await client.auth.login({ email: "user@example.com", password: "secret" }).catch((e) => e);
+    const err = await client.auth.login(creds).catch((e) => e);
     expect(err).toBeInstanceOf(PadoApiError);
     expect((err as PadoApiError).status).toBe(401);
     expect(calls).toHaveLength(1);
-    expect(client.getTokens()).toEqual({ accessToken: "old", refreshToken: "oldR" });
+    expect(client.session.getTokens()).toEqual({ accessToken: "old", refreshToken: "oldR" });
   });
 
-  test("logout sends Bearer and clears tokens", async () => {
+  test("logout sends Bearer and clears the same session", async () => {
     const access = fakeJwt();
-    const { client, call } = mockClient({ accessToken: access, refreshToken: "R" }, [empty()]);
+    const { client, call } = mockClient(tokens({ accessToken: access, refreshToken: "R" }), [empty()]);
+    const session = client.session;
     await client.auth.logout();
     expect(call().method).toBe("POST");
     expect(call().path).toBe("/auth/logout");
     expect(call().headers.authorization).toBe(`Bearer ${access}`);
-    expect(client.getTokens()).toEqual({ accessToken: undefined, refreshToken: undefined });
+    expect(client.session).toBe(session);
+    expect(client.session.getTokens()).toEqual({ accessToken: undefined, refreshToken: undefined });
   });
 
   test("failed logout keeps tokens", async () => {
-    const { client } = mockClient({ accessToken: "A", refreshToken: "R" }, [
+    const { client } = mockClient(tokens({ accessToken: "A", refreshToken: "R" }), [
       json({ statusCode: 500, message: "boom" }, { status: 500 }),
     ]);
     await expect(client.auth.logout()).rejects.toBeInstanceOf(PadoApiError);
-    expect(client.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
+    expect(client.session.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
   });
 
   test("auth.me", async () => {
     const access = fakeJwt();
-    const { client, call } = mockClient({ accessToken: access });
+    const { client, call } = mockClient(tokens({ accessToken: access }));
     await client.auth.me();
     expect(call().method).toBe("GET");
     expect(call().path).toBe("/v2/auth/me");

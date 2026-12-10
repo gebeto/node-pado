@@ -8,6 +8,7 @@ import type {
   PaginationParams,
   RatingObj,
 } from "./common.ts";
+import type { PadoTokens } from "./misc.ts";
 
 export type UserType = OpenUnion<"real">;
 export type UserRole = OpenUnion<"user" | "admin">;
@@ -212,6 +213,14 @@ export interface AuthSessionResponse {
   access_token: string;
   user: UserProfile;
 }
+
+/**
+ * What `auth.login()` / `auth.register()` resolve to: the raw response body
+ * plus `tokens`, a client-derived field (not sent by the API) holding the
+ * access token and the refresh token (body or `Set-Cookie`). Pass it to
+ * `new TokenSession(result.tokens)`.
+ */
+export type AuthSessionResult = AuthSessionResponse & { tokens: PadoTokens };
 
 /** Response of `POST /sms/check-verification-code`. */
 export interface SmsVerificationResult {

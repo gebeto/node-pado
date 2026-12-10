@@ -4,6 +4,12 @@ export {
   type FetchLike,
 } from "./PadoClient.ts";
 export {
+  TokenSession,
+  AnonymousSession,
+  type PadoSession,
+  type TokenSessionOptions,
+} from "./session.ts";
+export {
   PadoApiError,
   buildQuery,
   decodeJwt,

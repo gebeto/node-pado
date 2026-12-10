@@ -20,11 +20,11 @@ What the client does (endpoints, params, defaults, query formats, headers, auth,
 
 | Spec | Covers |
 |---|---|
-| `client-configuration` | Client options, identity headers, custom headers, pluggable `fetch`, refresh-token cookie vs. browser `credentials`, namespaced methods and argument order, distribution |
+| `client-configuration` | Client options (`session`), identity headers, custom headers, pluggable `fetch`, refresh-token cookie vs. browser `credentials`, namespaced methods and argument order, distribution |
 | `http-transport` | Query serialization, JSON bodies, response parsing, `PadoApiError`, `AbortSignal`, `request()` escape hatch |
 | `query-encoding` | Comma-joined vs. repeated-key arrays, `arrayFormat` |
-| `session-auth` | Token storage, Bearer auth, `auth.updateTokens`, auto-refresh on 401, `tokenPayload` / `currentUserId`, `socketUrl()` |
-| `account-auth` | `auth.login` / `register` / `logout` / `me` / `oauthUrl`, `sms.*`, `users.updateProfile` / `updateRatingScale` |
+| `session-auth` | Sessions (`PadoSession`, `TokenSession`, `AnonymousSession`, `client.session` / `setSession`), token storage, Bearer auth, `auth.updateTokens`, auto-refresh on 401, `tokenPayload` / `currentUserId`, `socketUrl()` |
+| `account-auth` | `auth.login` / `register` (return `tokens`, store nothing) / `logout` (clears the session) / `me` / `oauthUrl`, `sms.*`, `users.updateProfile` / `updateRatingScale` |
 | `api-typings` | Exported types, raw field names, open unions, pagination, club union, placeholders, nullability, weekday casing, tournament types |
 | `app-metadata` | `app.*`: soft update, news, remote config, currencies |
 | `players` | `users.getById` / `me` / `list`, `coaches.list` |
@@ -75,8 +75,9 @@ Default to Bun instead of Node.js:
 .
 ├── index.ts                 # package entry: export * from "./src/index.ts"
 ├── src/
-│   ├── index.ts             # public exports: PadoClient, PadoApiError, helpers, all types
-│   ├── PadoClient.ts        # the client (options, tokens, request pipeline, endpoint namespaces)
+│   ├── index.ts             # public exports: PadoClient, sessions, PadoApiError, helpers, all types
+│   ├── PadoClient.ts        # the client (options, active session, request pipeline, endpoint namespaces)
+│   ├── session.ts           # PadoSession interface, TokenSession, AnonymousSession
 │   ├── http.ts              # buildQuery, parseBody, PadoApiError, readRefreshTokenCookie, decodeJwt
 │   └── types/
 │       ├── index.ts         # barrel (`export type * from …`)
@@ -94,6 +95,7 @@ Default to Bun instead of Node.js:
 ├── test/
 │   ├── helpers.ts           # mockClient (recording mock fetch), json(), q(), fakeJwt(), parseCall()
 │   ├── PadoClient.test.ts   # client-configuration, http-transport, session-auth
+│   ├── session.test.ts      # TokenSession / AnonymousSession
 │   ├── endpoints.test.ts    # core endpoint namespaces
 │   ├── extended-endpoints.test.ts # additional endpoints (account, booking, catalog, leagues, analytics, …)
 │   ├── browser.test.ts      # browser mode (fresh module import with a global `document`)
@@ -138,7 +140,7 @@ Observations about the live API that the client does not act on:
 ## Testing
 
 - Unit tests cover every scenario in the OpenSpec specs. Keep it that way: a new spec scenario needs a new test.
-  - `test/helpers.ts`: `mockClient(options, replies | handler)` builds a `PadoClient` whose `fetch` records each call. It answers from a queue of `Response`s, or from a routing handler, which is useful for concurrency. When the queue is empty it answers `200 {}`. `call(n)` returns method, path, sorted `query`, lower-cased `headers` and parsed `body`. `q({...})` builds sorted query entries to compare against. `fakeJwt({...})` builds an unsigned placeholder token.
+  - `test/helpers.ts`: `mockClient(options, replies | handler)` (use `tokens({ accessToken, … }, options?)` for a `TokenSession`) builds a `PadoClient` whose `fetch` records each call. It answers from a queue of `Response`s, or from a routing handler, which is useful for concurrency. When the queue is empty it answers `200 {}`. `call(n)` returns method, path, sorted `query`, lower-cased `headers` and parsed `body`. `q({...})` builds sorted query entries to compare against. `fakeJwt({...})` builds an unsigned placeholder token.
   - `test/browser.test.ts`: the client detects a browser once, at module load. This test sets `globalThis.document` and imports `src/PadoClient.ts?browser=<ts>` to get a fresh module instance.
   - `test/types.check.ts` is never run. `tsc` compiles it, so every `@ts-expect-error` in it must stay an error.
 - **Always**: mock `fetch` and use synthetic, placeholder data. Never commit real responses as fixtures (see Security).
@@ -156,5 +158,5 @@ Observations about the live API that the client does not act on:
 - Responses seen only as empty lists: bookings, open matches (all types), training items, community races, assistant conversations, tournament partners / opponents, rating history. `home_all` tournaments and `admin` communities are assumed to be `Tournament[]` / `Community[]`.
 - Request bodies for bookings, payments, tournament join and reviews are not confirmed.
 - Write endpoints (bookings, payments, reviews, profile, rating, questionnaire submit, consent, device unregistration) are tested with mock fetch only; never exercise them live.
-- Login and registration are confirmed: `{ email, password }` → `{ access_token, user }`, refresh token only as an HttpOnly `Set-Cookie`. `/v2/auth/me` and the success shape of `update-tokens` are still unverified (the client reads `access_token`, then `accessToken`).
+- Login and registration are confirmed: `{ email, password }` → `{ access_token, user }`, refresh token only as an HttpOnly `Set-Cookie`. The client returns both as `tokens` and stores nothing; callers build a `TokenSession` from them. `/v2/auth/me` and the success shape of `update-tokens` are still unverified (the client reads `access_token`, then `accessToken`).
 - No socket.io client.

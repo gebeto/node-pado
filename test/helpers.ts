@@ -1,4 +1,17 @@
-import { PadoClient, type PadoClientOptions } from "../index.ts";
+import {
+  PadoClient,
+  TokenSession,
+  type PadoClientOptions,
+  type TokenSessionOptions,
+} from "../index.ts";
+
+/** Client options holding a `TokenSession` built from `session` (plus any other options). */
+export function tokens(
+  session: TokenSessionOptions,
+  options: Omit<PadoClientOptions, "session"> = {},
+): PadoClientOptions {
+  return { ...options, session: new TokenSession(session) };
+}
 
 /** One request captured by the mock fetch. */
 export interface RecordedCall {

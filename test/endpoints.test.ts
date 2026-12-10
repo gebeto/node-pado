@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fakeJwt, json, mockClient, q } from "./helpers.ts";
+import { fakeJwt, json, mockClient, q, tokens } from "./helpers.ts";
 
 // ---------------------------------------------------------------------------
 // app-metadata
@@ -64,7 +64,7 @@ describe("players", () => {
   });
 
   test("me() resolves the current user from the token", async () => {
-    const { client, call } = mockClient({ accessToken: fakeJwt({ sub: 42 }) });
+    const { client, call } = mockClient(tokens({ accessToken: fakeJwt({ sub: 42 }) }));
     await client.users.me();
     expect(call().path).toBe("/v2/users/42");
   });

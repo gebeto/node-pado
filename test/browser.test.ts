@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { TokenSession } from "../src/session.ts";
 
 // The client decides "browser or not" once, when its module is first evaluated.
 // Set a global `document`, then import a fresh copy of the module (a query
@@ -13,7 +14,7 @@ test("browser runtime: no Cookie header, credentials include", async () => {
     )) as typeof import("../src/PadoClient.ts");
     const inits: RequestInit[] = [];
     const client = new mod.PadoClient({
-      refreshToken: "R",
+      session: new TokenSession({ refreshToken: "R" }),
       fetch: async (_url, init) => {
         inits.push(init);
         return new Response("[]");

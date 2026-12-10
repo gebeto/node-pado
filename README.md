@@ -24,6 +24,7 @@
 
 - 🧭 **Grouped methods**: `pado.users.getById()`, `pado.communities.getPlayers()`, `pado.tournaments.typed()`, …
 - 🧾 **Full types** for every request and response, with autocomplete for known values (sport, format, gender, …). Unknown new values from the server are still accepted.
+- 🔐 **Pluggable sessions**: an anonymous client for public endpoints (login, registration, app metadata), a `TokenSession` once you have credentials, swappable at any time.
 - 🔄 **Automatic token refresh** on `401`, with a single shared refresh when several requests fail at once, and a callback so you can save the new tokens.
 - 🚨 **`PadoApiError`** carrying the status, the parsed error body and the raw `Response`.
 - 🔌 **Bring your own `fetch`**: works with Bun, Node 18+, browsers, React Native, mocks and proxies.
@@ -34,11 +35,13 @@
 ## 🎬 Demo
 
 ```ts
-import { PadoClient, PadoApiError } from "node-pado";
+import { PadoClient, PadoApiError, TokenSession } from "node-pado";
 
 const pado = new PadoClient({
-  accessToken: process.env.PADO_ACCESS_TOKEN,
-  refreshToken: process.env.PADO_REFRESH_TOKEN,
+  session: new TokenSession({
+    accessToken: process.env.PADO_ACCESS_TOKEN,
+    refreshToken: process.env.PADO_REFRESH_TOKEN,
+  }),
 });
 
 // 👤 Who am I? (user id is read from the access token)
@@ -91,9 +94,10 @@ Things about the API that you would otherwise trip over:
 - **Two formats for the same parameter.** `communityIds` is sent as a JSON array of strings (`["171"]`) on `/open-match/typed`, but comma-joined (`171,172`) on `/v3/tournament/typed` and `/v2/tournament`. The client takes `number[]` in both places and formats it correctly.
 - **`/unified-clubs` is huge.** Without filters it returns about 5 MB of JSON (1,700+ clubs). Always pass `countryIds` / `cityIds`.
 - **Two kinds of club.** `type: "internal"` clubs (bookable in Pado) have `clubName`, `rules`, `priceSlots`. `type: "external"` clubs have `name`, `numberCourts`, `bookingUrl`, `source`. Check `club.type` before reading club-specific fields.
-- **Login returns `access_token`.** `auth.login()` / `auth.register()` take `{ email, password }` and resolve to `{ access_token, user }` (snake_case, as the server sends it). The refresh token is not in the body: the server sets it as an HttpOnly `refreshToken` cookie. The client stores both and reports them via `onTokensRefreshed`, so read them with `getTokens()`. Browsers hide HttpOnly cookies from scripts, so in a browser the refresh token stays in the browser's cookie jar (sent via `credentials: "include"`), `getTokens().refreshToken` stays empty, and auto-refresh on `401` is skipped. You can also take tokens from an existing app session.
+- **Login returns `access_token`.** `auth.login()` / `auth.register()` take `{ email, password }` and resolve to `{ access_token, user }` (snake_case, as the server sends it). The refresh token is not in the body: the server sets it as an HttpOnly `refreshToken` cookie. The client stores nothing: it adds a `tokens` field (`{ accessToken, refreshToken }`, from the body and the `Set-Cookie`) to the result, and you sign the client in with `pado.setSession(new TokenSession(res.tokens))`. Browsers hide HttpOnly cookies from scripts, so in a browser the refresh token stays in the browser's cookie jar (sent via `credentials: "include"`), `tokens.refreshToken` stays empty, and auto-refresh on `401` is skipped. You can also take tokens from an existing app session.
 - **Refresh response is unconfirmed.** The success response of `POST /auth/update-tokens` has not been confirmed. The client reads `access_token` (or `accessToken`) from the response body and `refreshToken` from the body or the `Set-Cookie` header.
-- **Migrating from 0.0.1.** `AuthSessionResponse` is now `{ access_token: string; user: UserProfile }`; it no longer has `accessToken` / `refreshToken`. `User.firstName`, `lastName` and `phone` are now `string | null`, because a freshly registered account returns them as `null`.
+- **Migrating from 0.0.1: sessions.** Tokens moved from the client into a session. `new PadoClient({ accessToken, refreshToken, autoRefresh, onTokensRefreshed })` becomes `new PadoClient({ session: new TokenSession({ accessToken, refreshToken, autoRefresh, onTokensRefreshed }) })`. `pado.setTokens()` / `pado.getTokens()` become `pado.session.setTokens()` / `pado.session.getTokens()`. `auth.login()` / `auth.register()` no longer store tokens or call `onTokensRefreshed`; build a `TokenSession` from `res.tokens` and pass it to `pado.setSession()`.
+- **Migrating from 0.0.1: types.** `AuthSessionResponse` is now `{ access_token: string; user: UserProfile }`; it no longer has `accessToken` / `refreshToken`. `User.firstName`, `lastName` and `phone` are now `string | null`, because a freshly registered account returns them as `null`.
 - **Placeholder types.** `Booking`, `OpenMatch`, `Training`, `CommunityRace` and `AssistantConversation` are typed as `Record<string, unknown>`, because only empty lists have been seen for them. Many other responses are placeholders too. Only confirmed fields are typed (e.g. `PagedResult`, `search_result`, `bookings`, equipment `isRent` / `maxAvailable`).
 - **Two array formats.** Most endpoints comma-join arrays (`entityTypes=COMMUNITY,INTERNAL_CLUB`), while others need repeated keys (`clubIds=1&clubIds=2`). The client picks the right one per endpoint. For `request()`, pass `arrayFormat: "repeat"` when you need it.
 - **Analytics need a privileged role.** `analytics.*` and `internalAnalytics.*` are admin / club-owner dashboards; expect `403` otherwise.
@@ -117,37 +121,60 @@ Make sure the consuming project's `tsconfig.json` includes web types:
 ### Options
 
 ```ts
-const pado = new PadoClient({ accessToken, refreshToken, /* … */ });
+const pado = new PadoClient({ session, /* … */ });
 ```
 
 | Option | Default | Description |
 |---|---|---|
-| `accessToken` | — | JWT sent as `Authorization: Bearer …` |
-| `refreshToken` | — | JWT sent as the `refreshToken` cookie, used for refresh |
+| `session` | `new AnonymousSession()` | Where tokens come from (see [Sessions](#sessions)) |
 | `baseUrl` | `https://api.pado.app` | API origin |
 | `appVersion` | `2.0.6` | `app-version` header |
 | `locale` | `en` | `app-locale` header and default `lang` |
 | `userType` | `ios` | `user-type` header |
 | `headers` | `{}` | Extra headers sent with every request |
 | `fetch` | `globalThis.fetch` | Your own fetch implementation |
-| `autoRefresh` | `true` | On `401`, refresh tokens once and retry |
 | `sendCookieHeader` | `true` outside browsers | Send the refresh token as a `Cookie` header |
+
+### Sessions
+
+A session holds the tokens. The client reads them for every request and writes refreshed tokens back into it.
+
+- `AnonymousSession` (the default): no tokens. Requests carry no `Authorization` header and no refresh cookie, and a `401` is never refreshed. Use it for public endpoints such as login and registration.
+- `TokenSession`: a signed-in user. Options:
+
+| Option | Default | Description |
+|---|---|---|
+| `accessToken` | — | JWT sent as `Authorization: Bearer …` |
+| `refreshToken` | — | JWT sent as the `refreshToken` cookie, used for refresh |
+| `autoRefresh` | `true` | On `401`, refresh tokens once and retry |
 | `onTokensRefreshed` | — | `(tokens) => void`, called after a refresh so you can save the new tokens |
 
-### Tokens
-
 ```ts
-const pado = new PadoClient({
-  ...(await loadTokens()),
-  onTokensRefreshed: (tokens) => saveTokens(tokens),
+import { AnonymousSession, PadoClient, TokenSession } from "node-pado";
+
+// Public endpoints first: no session needed
+const pado = new PadoClient();
+const res = await pado.auth.login({ email: "user@example.com", password: "secret" });
+
+// Sign the client in with the returned tokens
+pado.setSession(
+  new TokenSession({ ...res.tokens, onTokensRefreshed: (tokens) => saveTokens(tokens) }),
+);
+
+// Or start signed in when you already have credentials
+const authed = new PadoClient({
+  session: new TokenSession({ ...(await loadTokens()), onTokensRefreshed: saveTokens }),
 });
 
-pado.setTokens({ accessToken: "…" }); // replace at any time
-pado.getTokens();                      // { accessToken, refreshToken }
-pado.currentUserId;                    // number, from the JWT `sub` claim
-pado.tokenPayload;                     // { sub, email, role, iat, exp }
-pado.socketUrl();                      // wss://api.pado.app/socket.io/?transport=websocket&token=…
+pado.session.setTokens({ accessToken: "…" }); // replace at any time
+pado.session.getTokens();                      // { accessToken, refreshToken }
+pado.currentUserId;                            // number, from the JWT `sub` claim
+pado.tokenPayload;                             // { sub, email, role, iat, exp }
+pado.socketUrl();                              // wss://api.pado.app/socket.io/?transport=websocket&token=…
+pado.setSession(new AnonymousSession());       // sign the client out locally
 ```
+
+Any object with `getTokens()`, `setTokens(tokens)` and `clear()` (plus optional `autoRefresh` and `onTokensRefreshed(tokens)`) works as a `PadoSession`, so you can back it with your own storage. `getTokens()` runs on every request, so keep it cheap.
 
 ### Cancelling requests
 
@@ -173,9 +200,9 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | Namespace | Method | Endpoint | Returns |
 |---|---|---|---|
 | `auth` | `updateTokens()` | `POST /auth/update-tokens` | `UpdateTokensResponse` |
-| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (`{ access_token, user }`) |
-| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` |
-| | `logout()` | `POST /auth/logout` (clears stored tokens on success) | `void` |
+| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores nothing) | `AuthSessionResult` (`{ access_token, user, tokens }`) |
+| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResult` |
+| | `logout()` | `POST /auth/logout` (calls `session.clear()` on success) | `void` |
 | | `me()` | `GET /v2/auth/me` | `User` |
 | | `oauthUrl(provider, { state? })` | URL of `/auth/google` or `/auth/apple` (`state=web`); no request | `string` |
 | `sms` | `initiateVerification({ phone? })` | `POST /sms/initiate-verification` | `void` |
@@ -293,7 +320,7 @@ import type { User, Tournament, Club, InternalClub, Community, Paginated } from 
 | File | Main types |
 |---|---|
 | `src/types/common.ts` | `Paginated<T>`, `PagedResult<T>`, `PaginationMeta`, `Currency`, `Location`, `Coordinates`, `WorkingHours`, `RatingObj`, `RatingGrade`, `ApiErrorBody`, `Sport`, `Gender`, `CourtType`, `Deuce`, `Visibility`, … |
-| `src/types/users.ts` | `User`, `UserProfile`, `UserRecord`, `AuthSessionResponse`, `UserListItem`, `UserSummary`, `JwtPayload` |
+| `src/types/users.ts` | `User`, `UserProfile`, `UserRecord`, `AuthSessionResponse`, `AuthSessionResult`, `UserListItem`, `UserSummary`, `JwtPayload` |
 | `src/types/clubs.ts` | `Club`, `InternalClub`, `ExternalClub`, `Court`, `PriceSlot`, `ClubRules`, `ClubLocation`, `TournamentClub`, `ClubFacilityType` |
 | `src/types/tournaments.ts` | `Tournament`, `TournamentBase`, `TournamentPlayer`, `PaymentObj`, `Recurrence`, `RecurringTemplate`, `TournamentRatingType`, `TournamentRatingGroup` |
 | `src/types/communities.ts` | `Community`, `CommunityDetails`, `CommunityPlayer`, `CommunityAdmin`, `CommunityRules`, `CommunityChat` |
@@ -311,6 +338,7 @@ import type { User, Tournament, Club, InternalClub, Community, Paginated } from 
 ├── index.ts                  # package entry → src/index.ts
 ├── src/
 │   ├── PadoClient.ts         # the client
+│   ├── session.ts            # PadoSession, TokenSession, AnonymousSession
 │   ├── http.ts               # query builder, PadoApiError, JWT/cookie helpers
 │   ├── index.ts              # public exports
 │   └── types/                # all request/response types
