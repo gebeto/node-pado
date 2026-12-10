@@ -1,6 +1,7 @@
 import type {
   AppChannel,
   Currency,
+  EntityType,
   ISODateString,
   Location,
   OpenUnion,
@@ -37,7 +38,7 @@ export interface AppNews {
     /** For `WEB` CTA. */
     link?: string;
     /** For `IN_APP` CTA. */
-    entityType?: string;
+    entityType?: EntityType;
     entityId?: number;
   };
   countryIds: number[];
@@ -53,6 +54,11 @@ export interface AppNewsParams extends PaginationParams {
 }
 
 // ---- Coaches ---------------------------------------------------------------
+
+/** Value of `Coach.levels` (capitalized, unlike `PlayerLevel`). */
+export type CoachLevel = OpenUnion<"Beginner" | "Intermediate" | "Advanced" | "Kids">;
+/** Value of `Coach.format`. */
+export type CoachFormat = OpenUnion<"individual" | "group" | "matchplay">;
 
 export interface CoachServicePricing {
   id: number;
@@ -77,10 +83,8 @@ export interface Coach {
   location: Location;
   price: number;
   servicePricing: CoachServicePricing[];
-  /** e.g. `individual`, `group`, `matchplay`. */
-  format: string[] | null;
-  /** e.g. `Beginner`, `Intermediate`, `Advanced`, `Kids`. */
-  levels: string[];
+  format: CoachFormat[] | null;
+  levels: CoachLevel[];
   languages: string[];
   hand: string | null;
   averageRating: number;
@@ -106,7 +110,7 @@ export interface ListCoachesParams {
   /** Repeated keys. */
   internalClubIds?: number[];
   /** Repeated keys, e.g. `Beginner` (as in `Coach.levels`). */
-  levels?: string[];
+  levels?: CoachLevel[];
   /** Repeated keys. */
   languages?: string[];
   page?: number;
@@ -118,7 +122,7 @@ export interface ListAllCoachesParams extends PaginationParams {
   city?: string;
   rating?: number;
   /** e.g. `Beginner` (as in `Coach.levels`). */
-  levels?: string[];
+  levels?: CoachLevel[];
   languages?: string[];
 }
 
@@ -294,6 +298,12 @@ export interface PushToStartTokenBody {
   bundleEnv: OpenUnion<"production" | "development">;
   frequentPushesEnabled: boolean;
 }
+
+/** Body of `DELETE /live-activities/push-to-start-token`. */
+export type PushToStartTokenDeleteBody = Pick<
+  PushToStartTokenBody,
+  "deviceId" | "attributesType"
+>;
 
 // ---- Not-yet-observed entities --------------------------------------------
 

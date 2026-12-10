@@ -11,7 +11,9 @@ import type {
 } from "./common.ts";
 import type { TournamentClub } from "./clubs.ts";
 
-export type TournamentFormat = OpenUnion<"americano" | "mexicano" | "king_of_court">;
+export type TournamentFormat = OpenUnion<
+  "americano" | "mexicano" | "king_of_court" | "super_winners_court"
+>;
 export type TournamentStatus = OpenUnion<
   "created" | "active" | "in_progress" | "draw" | "finished"
 >;
@@ -20,6 +22,10 @@ export type StandingsRanking = OpenUnion<"MATCH_POINTS" | "TOTAL_SCORE">;
 export type Seeding = OpenUnion<"RANDOM" | "STRONG_FIRST">;
 export type TournamentPlayerRole = OpenUnion<"player" | "waitlist">;
 export type UserActionStatus = OpenUnion<"join" | "join_waitlist" | "leave">;
+/** Tier of a rating tournament, e.g. `silver`. */
+export type TournamentRatingType = OpenUnion<"silver">;
+/** Player group of a rating tournament, e.g. `intermediate`. */
+export type TournamentRatingGroup = OpenUnion<"intermediate">;
 
 /** `type` values accepted by `GET /v3/tournament/typed`. */
 export type TournamentTypedType = OpenUnion<
@@ -85,7 +91,7 @@ export interface PersonalDiscount {
 export interface PaymentObj {
   isWalletEnabled: boolean;
   wallets: unknown[];
-  serviceFee: ServiceFee;
+  serviceFee: ServiceFee | null;
   personalDiscount: PersonalDiscount;
   termsConditionsLink: string | null;
 }
@@ -158,8 +164,8 @@ export interface TournamentBase {
   maxAlternativeRating: number | null;
   isRatingEvent: boolean;
   isTournamentRatingEvent: boolean;
-  tournamentRatingGroup: string | null;
-  tournamentRatingType: string | null;
+  tournamentRatingGroup: TournamentRatingGroup | null;
+  tournamentRatingType: TournamentRatingType | null;
   tournamentEventId: number | null;
   playerRemovalCutoffHours: number;
   registrationOpensBeforeHours: number | null;
@@ -261,3 +267,51 @@ export type TournamentListItem = {
   startDate?: DateString;
   timeTo?: TimeString | null;
 } & Record<string, unknown>;
+
+// ---- Player tournament history ---------------------------------------------
+
+export interface TournamentStreak {
+  count: number;
+  days: number;
+  dateFrom: ISODateString | null;
+  dateTo: ISODateString | null;
+}
+
+/** `GET /v2/tournament/streaks`. */
+export interface TournamentStreaks {
+  maxWinStreak: TournamentStreak;
+  maxLostStreak: TournamentStreak;
+}
+
+export interface UserTournamentStatisticParams {
+  /** Number of recent matches to include. Defaults to `10`. */
+  lastMatches?: number;
+}
+
+/** TODO: response shape not confirmed (only empty results seen). */
+export type RatingHistoryEntry = Record<string, unknown>;
+
+/** `GET /v2/tournament/user/:id/tournament-statistic`. */
+export interface UserTournamentStatistic {
+  ratingHistory: RatingHistoryEntry[];
+  /** Counters are numeric strings, e.g. `"0"`, as sent by the server. */
+  tournaments: {
+    tournamentsPlayed: string;
+    firstPlaces: string;
+    secondPlaces: string;
+    thirdPlaces: string;
+  };
+  /** `null` when the player has no matches. */
+  matches: {
+    matchesPlayed: number | null;
+    matchesWon: number | null;
+    matchesLost: number | null;
+    matchesDraw: number | null;
+  };
+}
+
+/** Item of `GET /tournament/user/:id/partners`. TODO: response shape not confirmed (only empty results seen). */
+export type TournamentPartner = Record<string, unknown>;
+
+/** Item of `GET /tournament/user/:id/opponents`. TODO: response shape not confirmed (only empty results seen). */
+export type TournamentOpponent = Record<string, unknown>;

@@ -1,0 +1,77 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Email login
+`auth.login(body)` SHALL send `POST /v2/auth/login` with `body` as JSON and no `Authorization` header, and resolve to the response body. The body is `{ email, password }`. The response body is `{ access_token, user }`, where `user` is the signed-in profile without follower fields. Response tokens SHALL be stored as described in "Session tokens from login and registration".
+
+#### Scenario: Login request
+- **WHEN** `auth.login({ email: "user@example.com", password: "secret" })` is called
+- **THEN** a `POST /v2/auth/login` is sent with that JSON body and without an `Authorization` header
+
+#### Scenario: Login result
+- **WHEN** login answers `200 { "access_token": "A", "user": { "id": 1 } }`
+- **THEN** the call resolves to that object, with `access_token` and `user` exactly as sent
+
+### Requirement: Registration
+`auth.register(body)` SHALL send `POST /v2/auth/registration` with `body` as JSON and no `Authorization` header, and resolve to the response body. The body is `{ email, password }`, and the response has the same shape as login. Response tokens SHALL be stored as described in "Session tokens from login and registration".
+
+#### Scenario: Registration request
+- **WHEN** `auth.register({ email: "user@example.com", password: "secret" })` is called
+- **THEN** a `POST /v2/auth/registration` is sent with that JSON body and without an `Authorization` header
+
+### Requirement: Session tokens from login and registration
+After a successful login or registration, the client SHALL store the access token from the body's `access_token` string, or from `accessToken` when `access_token` is absent. It SHALL store the refresh token from the body's `refreshToken`, or else from the `refreshToken` `Set-Cookie`. If at least one token was stored, it SHALL call `onTokensRefreshed` with the current tokens.
+
+#### Scenario: Server token format
+- **WHEN** login answers `200 { "access_token": "A", "user": {} }` with `Set-Cookie: refreshToken=R; Path=/; HttpOnly; Secure; SameSite=Strict`
+- **THEN** `getTokens()` returns `{ accessToken: "A", refreshToken: "R" }` and `onTokensRefreshed` is called once
+
+#### Scenario: Tokens in body
+- **WHEN** login answers `200 { "accessToken": "A", "refreshToken": "R" }`
+- **THEN** `getTokens()` returns `{ accessToken: "A", refreshToken: "R" }` and `onTokensRefreshed` is called once
+
+#### Scenario: Snake-case token wins
+- **WHEN** login answers `200 { "access_token": "A1", "accessToken": "A2" }`
+- **THEN** the stored access token is `A1`
+
+#### Scenario: Refresh token in cookie
+- **WHEN** login answers `200 { "accessToken": "A" }` with `Set-Cookie: refreshToken=R; Path=/`
+- **THEN** the stored refresh token is `R`
+
+#### Scenario: No tokens in response
+- **WHEN** login answers `200 {}`
+- **THEN** the stored tokens are unchanged and `onTokensRefreshed` is not called
+
+#### Scenario: Failed login
+- **WHEN** login answers `401`
+- **THEN** a `PadoApiError` with status 401 is thrown, no token refresh is attempted, and stored tokens are unchanged
+
+### Requirement: SMS verification check
+`sms.checkVerificationCode(code)` SHALL send `POST /sms/check-verification-code` with the JSON body `{ "code": <code> }`. It SHALL resolve to the response body `{ message, phoneNumber }`.
+
+#### Scenario: Check code
+- **WHEN** `sms.checkVerificationCode("1234")` is called
+- **THEN** a `POST /sms/check-verification-code` is sent with the body `{ "code": "1234" }`
+
+#### Scenario: Verified phone result
+- **WHEN** the server answers `201 { "message": "ok", "phoneNumber": "+100000000" }`
+- **THEN** the call resolves to `{ message: "ok", phoneNumber: "+100000000" }`
+
+### Requirement: Profile update
+`users.updateProfile(body)` SHALL send `PUT /v2/users` with `body` as JSON, and resolve to the response body. That body is the updated profile without follower fields. The body accepts any subset of the profile fields, including `phone`, `rating`, `countryId` and `cityId`.
+
+#### Scenario: Update name
+- **WHEN** `users.updateProfile({ firstName: "Test" })` is called
+- **THEN** a `PUT /v2/users` is sent with the body `{ "firstName": "Test" }`
+
+#### Scenario: Onboarding profile
+- **WHEN** `users.updateProfile({ countryId: 1, cityId: 2, rating: 1000, phone: "+100000000" })` is called
+- **THEN** a `PUT /v2/users` is sent with exactly that JSON body
+
+### Requirement: Rating scale preference
+`users.updateRatingScale(scale)` SHALL send `PUT /users/rating-scale` with the JSON body `{ "ratingScale": <scale> }`, and resolve to `{ ratingScale }`. Known scale values include `ELO`, and other strings SHALL be accepted.
+
+#### Scenario: Set ELO
+- **WHEN** `users.updateRatingScale("ELO")` is called
+- **THEN** a `PUT /users/rating-scale` is sent with the body `{ "ratingScale": "ELO" }`

@@ -14,14 +14,18 @@ export type UserRole = OpenUnion<"user" | "admin">;
 export type PlayingHand = OpenUnion<"Right" | "Left">;
 export type CourtPosition = OpenUnion<"Left" | "Right" | "Both">;
 
-/** Full user profile — `GET /v2/users/:id`. */
-export interface User {
+/**
+ * User profile without follower fields — the `user` of login / registration
+ * and the response of `PUT /v2/users`. Name and phone are `null` on a freshly
+ * registered account.
+ */
+export interface UserProfile {
   id: number;
   uuid: string;
   email: string;
-  firstName: string;
-  lastName: string;
-  phone: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
   role: UserRole;
   type: UserType;
   gender: Gender | null;
@@ -55,11 +59,74 @@ export interface User {
   rankedinLink: string | null;
 
   isPro: boolean;
+  isMobilePhoneVerified: boolean;
+  isTelegramConnected: boolean;
+  emailNotificationsEnabled: boolean;
+  notificationLanguage: string | null;
+
+  isDeleted: boolean;
+  deletedAt: ISODateString | null;
+  createdAt: ISODateString;
+  updatedAt: ISODateString;
+}
+
+/** Full user profile — `GET /v2/users/:id`. */
+export interface User extends UserProfile {
   isFollow: boolean;
   followersCount: number;
   followingCount: number;
+}
+
+/**
+ * Flat user row — response of `PUT /users/rating`. Location is given as
+ * `country` / `city` names and ids instead of a nested `location`.
+ */
+export interface UserRecord {
+  id: number;
+  uuid: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  role: UserRole;
+  type: UserType;
+  gender: Gender | null;
+  age: number | null;
+  dateOfBirth: DateString | null;
+  height: number | null;
+  description: string | null;
+  photo_link: string | null;
+  plays: PlayingHand | null;
+  courtPosition: CourtPosition | null;
+  playerLevel: string | null;
+
+  rating: number;
+  ratingPzp: number;
+  alternativeRating: number;
+  ratingObj: RatingObj;
+  ratingScale: RatingScale | null;
+  isRatingUpdated: boolean;
+  worldPosition: number;
+  countryPosition: number;
+
+  country: string | null;
+  countryId: number | null;
+  city: string | null;
+  cityId: number | null;
+  nationalityCountryId: number | null;
+  nationalityCountry: LocationCountry | null;
+  clubId: number | null;
+  license: string | null;
+
+  telegram: string | null;
+  telegramChatId: string | null;
+  instagram: string | null;
+  whatsapp: string | null;
+  klubyLink: string | null;
+  rankedinLink: string | null;
+
+  isPro: boolean;
   isMobilePhoneVerified: boolean;
-  isTelegramConnected: boolean;
   emailNotificationsEnabled: boolean;
   notificationLanguage: string | null;
 
@@ -125,29 +192,36 @@ export interface ListUsersParams extends PaginationParams {
 
 export type RatingScale = OpenUnion<"ELO">;
 
-/** Body of `POST /v2/auth/login`. Field names not confirmed. */
-export type LoginBody = { email?: string; password?: string } & Record<
-  string,
-  unknown
->;
+/** Body of `POST /v2/auth/login`. */
+export interface LoginBody {
+  email: string;
+  password: string;
+}
 
-/** Body of `POST /v2/auth/registration`. Field names not confirmed. */
-export type RegistrationBody = {
-  email?: string;
-  password?: string;
-  firstName?: string;
-  lastName?: string;
-} & Record<string, unknown>;
+/** Body of `POST /v2/auth/registration`. */
+export interface RegistrationBody {
+  email: string;
+  password: string;
+}
 
 /**
- * Response of login / registration.
- * TODO: response shape not confirmed (expected: a user plus an access token).
+ * Response of login / registration. The refresh token is not in the body: it
+ * is set as an HttpOnly `refreshToken` cookie.
  */
 export interface AuthSessionResponse {
-  accessToken?: string;
-  refreshToken?: string;
-  user?: User;
-  [key: string]: unknown;
+  access_token: string;
+  user: UserProfile;
+}
+
+/** Response of `POST /sms/check-verification-code`. */
+export interface SmsVerificationResult {
+  message: string;
+  phoneNumber: string;
+}
+
+/** Response of `PUT /users/rating-scale`. */
+export interface RatingScaleResponse {
+  ratingScale: RatingScale;
 }
 
 /** Body of `PUT /v2/users` — any subset of profile fields. */
@@ -156,6 +230,8 @@ export type UpdateProfileBody = Partial<
     User,
     | "firstName"
     | "lastName"
+    | "phone"
+    | "rating"
     | "gender"
     | "dateOfBirth"
     | "height"
@@ -166,8 +242,10 @@ export type UpdateProfileBody = Partial<
     | "instagram"
     | "whatsapp"
   >
-> &
-  Record<string, unknown>;
+> & {
+  countryId?: number;
+  cityId?: number;
+} & Record<string, unknown>;
 
 export interface UserSearchParams {
   /** Sent as `tournament_id`. */

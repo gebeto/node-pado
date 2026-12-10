@@ -5,7 +5,7 @@ Guidance for coding agents working in this repo.
 ## Project overview
 
 - **What**: unofficial, dependency-free, fully typed TypeScript client (`PadoClient`) for the Pado padel/tennis app backend at `https://api.pado.app` (Express server).
-- **Coverage**: **108 endpoints**. No official docs exist. Endpoints whose response shape is not confirmed use placeholder types marked `TODO: response shape not confirmed`.
+- **Coverage**: **117 endpoints**. No official docs exist. Endpoints whose response shape is not confirmed use placeholder types marked `TODO: response shape not confirmed`.
 - **Runtime**: anywhere with `fetch`: Bun, Node 18+, browsers, React Native.
 - **Repo**: `github.com/gebeto/node-pado`. The package name in `package.json` is `node-pado`, and the README brands it `node-pado`.
 - **Distribution**: TypeScript source is shipped as-is. `package.json` has `"exports": {".": "./index.ts"}` and `"types": "index.ts"`. There is no build step.
@@ -36,10 +36,12 @@ What the client does (endpoints, params, defaults, query formats, headers, auth,
 | `club-reviews` | `reviews.*` |
 | `court-booking` | `slots.*`, `bookings.listForClub` / `create` / `cancel` / `pricePreview` / `initiatePayment` / `listEquipment` |
 | `events` | `typed()` feeds of `tournaments`, `openMatches`, `trainings`, `camps` and their known `type` values |
+| `player-rating` | `questionnaire.*`, `users.getRatingGrades` / `updateRating` |
+| `player-stats` | `tournaments.getStreaks` / `getUserStatistic` / `getUserPartners` / `getUserOpponents` |
 | `tournament-play` | `tournaments.list` / `getById` / `getStats` / `getMatches` / `join` / `initiatePayment`, `communities.getTournaments` |
 | `league-standings` | `championsLeague.*`, `teamLeague.*` |
 | `communities` | `communities.typed` / `getById` / `getRaces` / `getPlayers` / `getNotificationSettings` |
-| `notifications` | `notifications.list`, `chats.countUnread`, `users.registerDevice`, `liveActivities.*` |
+| `notifications` | `notifications.list`, `chats.countUnread`, `users.registerDevice` / `unregisterDevice`, `liveActivities.*` |
 | `assistant` | `assistant.*` |
 | `analytics` | `analytics.*`, `internalAnalytics.*` |
 
@@ -79,7 +81,7 @@ Default to Bun instead of Node.js:
 │   └── types/
 │       ├── index.ts         # barrel (`export type * from …`)
 │       ├── common.ts        # OpenUnion, Paginated, PagedResult, PaginationMeta, Currency, Location, WorkingHours, RatingObj, ApiErrorBody, enums
-│       ├── users.ts         # User, UserListItem, UserSummary, JwtPayload, ListUsersParams, RegisterDeviceBody
+│       ├── users.ts         # UserProfile, User, UserRecord, AuthSessionResponse, UserListItem, UserSummary, JwtPayload, ListUsersParams, RegisterDeviceBody
 │       ├── clubs.ts         # Club = InternalClub | ExternalClub, Court, PriceSlot, ClubRules, ClubLocation, TournamentClub
 │       ├── tournaments.ts   # TournamentBase, Tournament, TournamentPlayer, PaymentObj, Recurrence, RecurringTemplate
 │       ├── communities.ts   # Community, CommunityDetails, CommunityPlayer, CommunityAdmin, CommunityRules, CommunityChat, CommunityRace
@@ -87,7 +89,8 @@ Default to Bun instead of Node.js:
 │       ├── booking.ts       # slots, ClubBookingsResponse, PricePreviewBody, Equipment, payment placeholders
 │       ├── leagues.ts       # Champions/Team League placeholders
 │       ├── locations.ts     # /locations/* items, CountryStats
-│       └── analytics.ts     # AnalyticsParams, AnalyticsData, TopClubsResponse
+│       ├── analytics.ts     # AnalyticsParams, AnalyticsData, TopClubsResponse
+│       └── rating.ts        # RatingGradeBand, Questionnaire*, QuestionnaireResult
 ├── test/
 │   ├── helpers.ts           # mockClient (recording mock fetch), json(), q(), fakeJwt(), parseCall()
 │   ├── PadoClient.test.ts   # client-configuration, http-transport, session-auth
@@ -149,9 +152,9 @@ Observations about the live API that the client does not act on:
 
 ## Known gaps / TODO
 
-- Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`, plus many other responses (marked `TODO: response shape not confirmed`), e.g. `TournamentDetails`, `ClubReview`, `AvailableSlot`, `PricePreview`, league and analytics types.
-- Responses seen only as empty lists: bookings, open matches (all types), training items, community races, assistant conversations. `home_all` tournaments and `admin` communities are assumed to be `Tournament[]` / `Community[]`.
+- Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`, `TournamentPartner`, `TournamentOpponent`, `RatingHistoryEntry`, plus many other responses (marked `TODO: response shape not confirmed`), e.g. `TournamentDetails`, `ClubReview`, `AvailableSlot`, `PricePreview`, league and analytics types.
+- Responses seen only as empty lists: bookings, open matches (all types), training items, community races, assistant conversations, tournament partners / opponents, rating history. `home_all` tournaments and `admin` communities are assumed to be `Tournament[]` / `Community[]`.
 - Request bodies for bookings, payments, tournament join and reviews are not confirmed.
-- Write endpoints (bookings, payments, reviews, profile, consent) are tested with mock fetch only; never exercise them live.
-- Login, registration and `/v2/auth/me` are not confirmed against real responses. Their request bodies and the `AuthSessionResponse` shape are unconfirmed, and the success shape of `update-tokens` is unverified.
+- Write endpoints (bookings, payments, reviews, profile, rating, questionnaire submit, consent, device unregistration) are tested with mock fetch only; never exercise them live.
+- Login and registration are confirmed: `{ email, password }` → `{ access_token, user }`, refresh token only as an HttpOnly `Set-Cookie`. `/v2/auth/me` and the success shape of `update-tokens` are still unverified (the client reads `access_token`, then `accessToken`).
 - No socket.io client.

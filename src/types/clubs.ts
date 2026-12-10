@@ -18,6 +18,19 @@ export type CourtDesign = OpenUnion<"CLASSIC" | "PANORAMIC">;
 export type SurfaceColor = OpenUnion<"BLUE" | "GREEN" | "BLACK" | "PINK" | "PURPLE" | "RED">;
 export type PriceTier = OpenUnion<"tier1" | "tier2">;
 export type FeePayer = OpenUnion<"CLUB">;
+/** Value of a club's `facilities` list. */
+export type ClubFacilityType = OpenUnion<
+  | "cafe"
+  | "coaches"
+  | "dressing_rooms"
+  | "equipment_rental"
+  | "parking"
+  | "relax_zone"
+  | "restrooms"
+  | "showers"
+  | "sports_shop"
+  | "tournaments"
+>;
 
 export interface CourtPhoto {
   url: string;
@@ -119,7 +132,7 @@ interface ClubBase {
   currency: Currency;
   courts: Court[];
   workingHours: WorkingHours[] | null;
-  facilities: string[] | null;
+  facilities: ClubFacilityType[] | null;
   gallery: string[];
   photo_link: string | null;
   logo_link: string | null;
@@ -197,7 +210,7 @@ export interface TournamentClub {
   timezone: string;
   numberCourts: number;
   workingHours: WorkingHours[];
-  facilities: string[];
+  facilities: ClubFacilityType[];
   gallery: string[];
   photo_link: string | null;
   logo_link: string | null;

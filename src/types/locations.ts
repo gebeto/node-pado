@@ -1,8 +1,7 @@
 /**
  * Locations reference data: countries, cities, states.
  *
- * Item shapes reuse the location objects embedded in user profiles; not
- * confirmed.
+ * Country and city items are confirmed; state items are not.
  */
 import type {
   LocationCity,
@@ -14,12 +13,16 @@ import type {
 /** Value of the `available` filter. The only known value is `available`. */
 export type LocationAvailability = OpenUnion<"available">;
 
-/** Item of `GET /locations/countries` (not confirmed). */
-export type LocationCountryItem = Partial<LocationCountry> &
-  Record<string, unknown>;
+/** Item of `GET /locations/countries`. */
+export interface LocationCountryItem extends LocationCountry {
+  /** International dialing prefix, e.g. `+1`. */
+  dialCode: string;
+}
 
-/** Item of `GET /locations/cities` (not confirmed). */
-export type LocationCityItem = Partial<LocationCity> & Record<string, unknown>;
+/** Item of `GET /locations/cities`. */
+export interface LocationCityItem extends LocationCity {
+  stateId: number | null;
+}
 
 /** Item of `GET /locations/states` (not confirmed). */
 export type LocationStateItem = Partial<LocationState> &

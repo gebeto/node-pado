@@ -41,11 +41,40 @@ describe("account-auth", () => {
     expect(seen).toEqual([{ accessToken: "A", refreshToken: "R" }]);
   });
 
+  test("server token format: access_token in body, refresh token in HttpOnly cookie", async () => {
+    const seen: unknown[] = [];
+    const { client } = mockClient({ onTokensRefreshed: (t) => seen.push(t) }, [
+      json(
+        { access_token: "A", user: { id: 1 } },
+        {
+          headers: {
+            "set-cookie": "refreshToken=R; Path=/; HttpOnly; Secure; SameSite=Strict",
+          },
+        },
+      ),
+    ]);
+    await client.auth.login({ email: "user@example.com", password: "secret" });
+    expect(client.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
+    expect(seen).toEqual([{ accessToken: "A", refreshToken: "R" }]);
+  });
+
+  test("snake-case access token wins over camelCase", async () => {
+    const { client } = mockClient({}, [json({ access_token: "A1", accessToken: "A2" })]);
+    await client.auth.login({ email: "user@example.com", password: "secret" });
+    expect(client.getTokens().accessToken).toBe("A1");
+  });
+
+  test("login resolves to the body as sent", async () => {
+    const { client } = mockClient({}, [json({ access_token: "A", user: { id: 1 } })]);
+    const res = await client.auth.login({ email: "user@example.com", password: "secret" });
+    expect(res).toEqual({ access_token: "A", user: { id: 1 } } as never);
+  });
+
   test("refresh token from Set-Cookie", async () => {
     const { client } = mockClient({}, [
       json({ accessToken: "A" }, { headers: { "set-cookie": "refreshToken=R; Path=/" } }),
     ]);
-    await client.auth.register({ email: "user@example.com" });
+    await client.auth.register({ email: "user@example.com", password: "secret" });
     expect(client.getTokens()).toEqual({ accessToken: "A", refreshToken: "R" });
   });
 
@@ -55,7 +84,7 @@ describe("account-auth", () => {
       { accessToken: "old", refreshToken: "oldR", onTokensRefreshed: () => called++ },
       [json({})],
     );
-    await client.auth.login({});
+    await client.auth.login({ email: "user@example.com", password: "secret" });
     expect(client.getTokens()).toEqual({ accessToken: "old", refreshToken: "oldR" });
     expect(called).toBe(0);
   });
@@ -65,7 +94,7 @@ describe("account-auth", () => {
       { accessToken: "old", refreshToken: "oldR" },
       [json({ statusCode: 401, message: "Unauthorized" }, { status: 401 })],
     );
-    const err = await client.auth.login({}).catch((e) => e);
+    const err = await client.auth.login({ email: "user@example.com", password: "secret" }).catch((e) => e);
     expect(err).toBeInstanceOf(PadoApiError);
     expect((err as PadoApiError).status).toBe(401);
     expect(calls).toHaveLength(1);
@@ -130,6 +159,28 @@ describe("account-auth", () => {
     expect(call().method).toBe("POST");
     expect(call().path).toBe("/sms/check-verification-code");
     expect(call().body).toEqual({ code: "1234" });
+  });
+
+  test("sms check resolves to the verified phone result", async () => {
+    const { client } = mockClient({}, [
+      json({ message: "ok", phoneNumber: "+100000000" }, { status: 201 }),
+    ]);
+    const res = await client.sms.checkVerificationCode("1234");
+    expect(res).toEqual({ message: "ok", phoneNumber: "+100000000" });
+  });
+
+  test("onboarding profile update sends location, rating and phone", async () => {
+    const { client, call } = mockClient();
+    const body = { countryId: 1, cityId: 2, rating: 1000, phone: "+100000000" };
+    await client.users.updateProfile(body);
+    expect(call().method).toBe("PUT");
+    expect(call().path).toBe("/v2/users");
+    expect(call().body).toEqual(body);
+  });
+
+  test("rating scale resolves to the saved scale", async () => {
+    const { client } = mockClient({}, [json({ ratingScale: "ELO" })]);
+    expect(await client.users.updateRatingScale("ELO")).toEqual({ ratingScale: "ELO" });
   });
 
   test("profile update", async () => {
@@ -650,5 +701,124 @@ describe("analytics", () => {
     expect(await client.internalAnalytics.topClubs({ page: 2, limit: 10 })).toEqual([{ id: 1 }]);
     expect(call().path).toBe("/analytics/internal-clubs/top-clubs");
     expect(call().query).toEqual(q({ page: 2, limit: 10 }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// player-rating
+// ---------------------------------------------------------------------------
+
+describe("player-rating", () => {
+  test("questionnaire defaults lang to en", async () => {
+    const { client, call } = mockClient();
+    await client.questionnaire.get();
+    expect(call().method).toBe("GET");
+    expect(call().path).toBe("/questionnaire");
+    expect(call().query).toEqual(q({ lang: "en" }));
+  });
+
+  test("questionnaire uses the client locale", async () => {
+    const { client, call } = mockClient({ locale: "uk" });
+    await client.questionnaire.get();
+    expect(call().query).toEqual(q({ lang: "uk" }));
+  });
+
+  test("questionnaire with explicit lang", async () => {
+    const { client, call } = mockClient();
+    await client.questionnaire.get({ lang: "uk" });
+    expect(call().query).toEqual(q({ lang: "uk" }));
+  });
+
+  test("submit answers", async () => {
+    const result = { totalScore: 9, elo: 1300, alternativeRating: 2400, grade: "C-" };
+    const { client, call } = mockClient({}, [json(result, { status: 201 })]);
+    const res = await client.questionnaire.submit([{ questionId: 1, optionId: 3 }]);
+    expect(call().method).toBe("POST");
+    expect(call().path).toBe("/questionnaire/submit");
+    expect(call().body).toEqual({ answers: [{ questionId: 1, optionId: 3 }] });
+    expect(res).toEqual(result);
+  });
+
+  test("fetch grade bands", async () => {
+    const { client, call } = mockClient();
+    await client.users.getRatingGrades();
+    expect(call().method).toBe("GET");
+    expect(call().path).toBe("/users/rating-grades");
+    expect(call().query).toEqual([]);
+  });
+
+  test("save questionnaire result", async () => {
+    const { client, call } = mockClient();
+    await client.users.updateRating(7, 1300);
+    expect(call().method).toBe("PUT");
+    expect(call().path).toBe("/users/rating");
+    expect(call().body).toEqual({ rating: 1300, userId: 7 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// player-stats
+// ---------------------------------------------------------------------------
+
+describe("player-stats", () => {
+  const uuid = "00000000-0000-0000-0000-000000000000";
+
+  test("streaks by UUID", async () => {
+    const { client, call } = mockClient();
+    await client.tournaments.getStreaks(uuid);
+    expect(call().method).toBe("GET");
+    expect(call().path).toBe("/v2/tournament/streaks");
+    expect(call().query).toEqual(q({ userUuid: uuid }));
+  });
+
+  test("statistic defaults to the last 10 matches", async () => {
+    const { client, call } = mockClient();
+    await client.tournaments.getUserStatistic(7);
+    expect(call().path).toBe("/v2/tournament/user/7/tournament-statistic");
+    expect(call().query).toEqual(q({ lastMatches: 10 }));
+  });
+
+  test("statistic with a custom match window", async () => {
+    const { client, call } = mockClient();
+    await client.tournaments.getUserStatistic(7, { lastMatches: 20 });
+    expect(call().query).toEqual(q({ lastMatches: 20 }));
+  });
+
+  test("partners", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    expect(await client.tournaments.getUserPartners(7)).toEqual([]);
+    expect(call().path).toBe("/tournament/user/7/partners");
+    expect(call().query).toEqual([]);
+  });
+
+  test("opponents", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    expect(await client.tournaments.getUserOpponents(7)).toEqual([]);
+    expect(call().path).toBe("/tournament/user/7/opponents");
+    expect(call().query).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// notifications: unregistration
+// ---------------------------------------------------------------------------
+
+describe("device unregistration", () => {
+  test("unregister FCM token", async () => {
+    const { client, call } = mockClient({}, [empty(200)]);
+    expect(await client.users.unregisterDevice({ token: "fcm-token" })).toBeUndefined();
+    expect(call().method).toBe("DELETE");
+    expect(call().path).toBe("/users/device");
+    expect(call().body).toEqual({ token: "fcm-token" });
+    expect(call().headers["content-type"]).toBe("application/json");
+  });
+
+  test("unregister push-to-start token", async () => {
+    const { client, call } = mockClient({}, [empty(204)]);
+    const body = { deviceId: "dev", attributesType: "PadoMatchAttributes" };
+    expect(await client.liveActivities.unregisterPushToStartToken(body)).toBeUndefined();
+    expect(call().method).toBe("DELETE");
+    expect(call().path).toBe("/live-activities/push-to-start-token");
+    expect(call().body).toEqual(body);
   });
 });

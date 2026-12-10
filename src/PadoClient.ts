@@ -43,6 +43,11 @@ import type {
   TournamentListItem,
   TournamentListParams,
   TournamentMatch,
+  TournamentOpponent,
+  TournamentPartner,
+  TournamentStreaks,
+  UserTournamentStatistic,
+  UserTournamentStatisticParams,
   TournamentStats,
   TournamentStatus,
   AvailableSlot,
@@ -74,8 +79,16 @@ import type {
   LoginBody,
   OAuthProvider,
   RatingScale,
+  RatingScaleResponse,
   RegistrationBody,
   SmsVerificationParams,
+  SmsVerificationResult,
+  UserProfile,
+  UserRecord,
+  Questionnaire,
+  QuestionnaireAnswer,
+  QuestionnaireResult,
+  RatingGradeBand,
   UpdateProfileBody,
   UserSearchParams,
   UserSearchResponse,
@@ -110,6 +123,7 @@ import type {
   Paginated,
   PaginationParams,
   PushToStartTokenBody,
+  PushToStartTokenDeleteBody,
   RegisterDeviceBody,
   SoftUpdate,
   Tournament,
@@ -321,7 +335,7 @@ export class PadoClient {
   }
 
   /**
-   * Store `accessToken` (body) and `refreshToken` (body, else `Set-Cookie`)
+   * Store `access_token` / `accessToken` (body) and `refreshToken` (body, else `Set-Cookie`)
    * from an auth response. Returns whether any token was found.
    */
   private storeTokensFrom(res: Response, body: unknown): boolean {
@@ -331,7 +345,11 @@ export class PadoClient {
     >;
     const tokens: PadoTokens = {
       accessToken:
-        typeof b.accessToken === "string" ? b.accessToken : undefined,
+        typeof b.access_token === "string"
+          ? b.access_token
+          : typeof b.accessToken === "string"
+            ? b.accessToken
+            : undefined,
       refreshToken:
         (typeof b.refreshToken === "string" ? b.refreshToken : undefined) ??
         readRefreshTokenCookie(res),
@@ -396,8 +414,12 @@ export class PadoClient {
     return this.request<T>("PATCH", path, { body, signal: call?.signal });
   }
 
-  private del<T>(path: string, call?: CallOptions): Promise<T> {
-    return this.request<T>("DELETE", path, { signal: call?.signal });
+  private del<T>(
+    path: string,
+    body?: unknown,
+    call?: CallOptions,
+  ): Promise<T> {
+    return this.request<T>("DELETE", path, { body, signal: call?.signal });
   }
 
   // ---- Endpoints -----------------------------------------------------------
@@ -420,9 +442,9 @@ export class PadoClient {
 
     /**
      * `POST /v2/auth/login` — email login. Sent without a Bearer token and
-     * never auto-refreshed. Tokens found in the response (body or
-     * `Set-Cookie`) are stored and reported via `onTokensRefreshed`.
-     * The response shape is not confirmed.
+     * never auto-refreshed. Resolves to `{ access_token, user }`; the access
+     * token (body) and refresh token (`Set-Cookie`) are stored and reported
+     * via `onTokensRefreshed`.
      */
     login: (body: LoginBody, call?: CallOptions) =>
       this.startSession("/v2/auth/login", body, call),
@@ -471,7 +493,11 @@ export class PadoClient {
 
     /** `POST /sms/check-verification-code`. */
     checkVerificationCode: (code: string, call?: CallOptions) =>
-      this.post<void>("/sms/check-verification-code", { code }, call),
+      this.post<SmsVerificationResult>(
+        "/sms/check-verification-code",
+        { code },
+        call,
+      ),
   };
 
   readonly app = {
@@ -555,15 +581,45 @@ export class PadoClient {
 
     /** `PUT /v2/users` — update the signed-in user's profile. */
     updateProfile: (body: UpdateProfileBody, call?: CallOptions) =>
-      this.put<User>("/v2/users", body, call),
+      this.put<UserProfile>("/v2/users", body, call),
 
     /** `PUT /users/rating-scale` — preferred rating scale (e.g. `ELO`). */
     updateRatingScale: (ratingScale: RatingScale, call?: CallOptions) =>
-      this.put<unknown>("/users/rating-scale", { ratingScale }, call),
+      this.put<RatingScaleResponse>(
+        "/users/rating-scale",
+        { ratingScale },
+        call,
+      ),
+
+    /** `GET /users/rating-grades` — rating grade bands (`A+` … `D-`). */
+    getRatingGrades: (call?: CallOptions) =>
+      this.get<RatingGradeBand[]>("/users/rating-grades", undefined, call),
+
+    /** `PUT /users/rating` — set a user's rating, e.g. after the questionnaire. */
+    updateRating: (userId: number, rating: number, call?: CallOptions) =>
+      this.put<UserRecord>("/users/rating", { rating, userId }, call),
 
     /** `POST /users/device` — register an FCM push token. */
     registerDevice: (body: RegisterDeviceBody, call?: CallOptions) =>
       this.post<void>("/users/device", body, call),
+
+    /** `DELETE /users/device` — unregister an FCM push token. */
+    unregisterDevice: (body: RegisterDeviceBody, call?: CallOptions) =>
+      this.del<void>("/users/device", body, call),
+  };
+
+  readonly questionnaire = {
+    /** `GET /questionnaire` — onboarding level questionnaire. `lang` defaults to the client locale, then `en`. */
+    get: (params: { lang?: string } = {}, call?: CallOptions) =>
+      this.get<Questionnaire>(
+        "/questionnaire",
+        { lang: params.lang ?? this.opts.locale ?? "en" },
+        call,
+      ),
+
+    /** `POST /questionnaire/submit` — score the answers. Does not change the rating by itself. */
+    submit: (answers: QuestionnaireAnswer[], call?: CallOptions) =>
+      this.post<QuestionnaireResult>("/questionnaire/submit", { answers }, call),
   };
 
   readonly coaches = {
@@ -781,7 +837,11 @@ export class PadoClient {
 
     /** `DELETE /unified-clubs/reviews/:id`. */
     delete: (reviewId: number, call?: CallOptions): Promise<void> =>
-      this.del<unknown>(`/unified-clubs/reviews/${reviewId}`, call).then(
+      this.del<unknown>(
+        `/unified-clubs/reviews/${reviewId}`,
+        undefined,
+        call,
+      ).then(
         () => undefined,
       ),
   };
@@ -905,6 +965,42 @@ export class PadoClient {
     getMatches: (tournamentId: number, call?: CallOptions) =>
       this.get<TournamentMatch[]>(
         `/tournament/${tournamentId}/matches`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /v2/tournament/streaks` — longest win / loss streaks of a user, by profile `uuid`. */
+    getStreaks: (userUuid: string, call?: CallOptions) =>
+      this.get<TournamentStreaks>(
+        "/v2/tournament/streaks",
+        { userUuid },
+        call,
+      ),
+
+    /** `GET /v2/tournament/user/:id/tournament-statistic` — placements, match totals, rating history. `lastMatches` defaults to `10`. */
+    getUserStatistic: (
+      userId: number,
+      params: UserTournamentStatisticParams = {},
+      call?: CallOptions,
+    ) =>
+      this.get<UserTournamentStatistic>(
+        `/v2/tournament/user/${userId}/tournament-statistic`,
+        { lastMatches: params.lastMatches ?? 10 },
+        call,
+      ),
+
+    /** `GET /tournament/user/:id/partners` — frequent partners of a user. */
+    getUserPartners: (userId: number, call?: CallOptions) =>
+      this.get<TournamentPartner[]>(
+        `/tournament/user/${userId}/partners`,
+        undefined,
+        call,
+      ),
+
+    /** `GET /tournament/user/:id/opponents` — frequent opponents of a user. */
+    getUserOpponents: (userId: number, call?: CallOptions) =>
+      this.get<TournamentOpponent[]>(
+        `/tournament/user/${userId}/opponents`,
         undefined,
         call,
       ),
@@ -1260,5 +1356,11 @@ export class PadoClient {
       body: PushToStartTokenBody,
       call?: CallOptions,
     ) => this.post<void>("/live-activities/push-to-start-token", body, call),
+
+    /** `DELETE /live-activities/push-to-start-token` — unregister an iOS Live Activity push-to-start token. */
+    unregisterPushToStartToken: (
+      body: PushToStartTokenDeleteBody,
+      call?: CallOptions,
+    ) => this.del<void>("/live-activities/push-to-start-token", body, call),
   };
 }

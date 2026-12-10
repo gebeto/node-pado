@@ -20,7 +20,7 @@
 
 [Pado](https://pado.app) is an app for padel and tennis players: club discovery and court booking, community leagues, americano / king-of-the-court tournaments, open matches, coaches, camps and more.
 
-**node-pado** wraps the Pado backend (`https://api.pado.app`) in one class, `PadoClient`. It covers **108 endpoints**: profiles, communities, tournaments, clubs, login, bookings, slots, payments, reviews, leagues, coaches, locations, analytics and more. Many response types are built from real server responses; the rest are marked as placeholders until their shape is confirmed.
+**node-pado** wraps the Pado backend (`https://api.pado.app`) in one class, `PadoClient`. It covers **117 endpoints**: profiles, communities, tournaments, clubs, login, bookings, slots, payments, reviews, leagues, coaches, locations, analytics and more. Many response types are built from real server responses; the rest are marked as placeholders until their shape is confirmed.
 
 - 🧭 **Grouped methods**: `pado.users.getById()`, `pado.communities.getPlayers()`, `pado.tournaments.typed()`, …
 - 🧾 **Full types** for every request and response, with autocomplete for known values (sport, format, gender, …). Unknown new values from the server are still accepted.
@@ -91,8 +91,9 @@ Things about the API that you would otherwise trip over:
 - **Two formats for the same parameter.** `communityIds` is sent as a JSON array of strings (`["171"]`) on `/open-match/typed`, but comma-joined (`171,172`) on `/v3/tournament/typed` and `/v2/tournament`. The client takes `number[]` in both places and formats it correctly.
 - **`/unified-clubs` is huge.** Without filters it returns about 5 MB of JSON (1,700+ clubs). Always pass `countryIds` / `cityIds`.
 - **Two kinds of club.** `type: "internal"` clubs (bookable in Pado) have `clubName`, `rules`, `priceSlots`. `type: "external"` clubs have `name`, `numberCourts`, `bookingUrl`, `source`. Check `club.type` before reading club-specific fields.
-- **Login is unverified.** The body fields and response shape of `auth.login()` / `auth.register()` are not confirmed. They store any `accessToken` / `refreshToken` they get back. You can also take tokens from an existing app session. The refresh token is sent as a `refreshToken` **cookie**. Browsers don't let scripts set the `Cookie` header, so in browsers the client uses `credentials: "include"` instead.
-- **Refresh response is unconfirmed.** The success response of `POST /auth/update-tokens` has not been confirmed. The client reads `accessToken` from the response body and `refreshToken` from the body or the `Set-Cookie` header.
+- **Login returns `access_token`.** `auth.login()` / `auth.register()` take `{ email, password }` and resolve to `{ access_token, user }` (snake_case, as the server sends it). The refresh token is not in the body: the server sets it as an HttpOnly `refreshToken` cookie. The client stores both and reports them via `onTokensRefreshed`, so read them with `getTokens()`. Browsers hide HttpOnly cookies from scripts, so in a browser the refresh token stays in the browser's cookie jar (sent via `credentials: "include"`), `getTokens().refreshToken` stays empty, and auto-refresh on `401` is skipped. You can also take tokens from an existing app session.
+- **Refresh response is unconfirmed.** The success response of `POST /auth/update-tokens` has not been confirmed. The client reads `access_token` (or `accessToken`) from the response body and `refreshToken` from the body or the `Set-Cookie` header.
+- **Migrating from 0.0.1.** `AuthSessionResponse` is now `{ access_token: string; user: UserProfile }`; it no longer has `accessToken` / `refreshToken`. `User.firstName`, `lastName` and `phone` are now `string | null`, because a freshly registered account returns them as `null`.
 - **Placeholder types.** `Booking`, `OpenMatch`, `Training`, `CommunityRace` and `AssistantConversation` are typed as `Record<string, unknown>`, because only empty lists have been seen for them. Many other responses are placeholders too. Only confirmed fields are typed (e.g. `PagedResult`, `search_result`, `bookings`, equipment `isRent` / `maxAvailable`).
 - **Two array formats.** Most endpoints comma-join arrays (`entityTypes=COMMUNITY,INTERNAL_CLUB`), while others need repeated keys (`clubIds=1&clubIds=2`). The client picks the right one per endpoint. For `request()`, pass `arrayFormat: "repeat"` when you need it.
 - **Analytics need a privileged role.** `analytics.*` and `internalAnalytics.*` are admin / club-owner dashboards; expect `403` otherwise.
@@ -172,13 +173,13 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | Namespace | Method | Endpoint | Returns |
 |---|---|---|---|
 | `auth` | `updateTokens()` | `POST /auth/update-tokens` | `UpdateTokensResponse` |
-| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (unconfirmed) |
-| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` (unconfirmed) |
+| | `login(body)` | `POST /v2/auth/login` (no Bearer, stores returned tokens) | `AuthSessionResponse` (`{ access_token, user }`) |
+| | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResponse` |
 | | `logout()` | `POST /auth/logout` (clears stored tokens on success) | `void` |
 | | `me()` | `GET /v2/auth/me` | `User` |
 | | `oauthUrl(provider, { state? })` | URL of `/auth/google` or `/auth/apple` (`state=web`); no request | `string` |
 | `sms` | `initiateVerification({ phone? })` | `POST /sms/initiate-verification` | `void` |
-| | `checkVerificationCode(code)` | `POST /sms/check-verification-code` | `void` |
+| | `checkVerificationCode(code)` | `POST /sms/check-verification-code` | `SmsVerificationResult` (`{ message, phoneNumber }`) |
 | `app` | `getSoftUpdate({ lang? })` | `GET /soft-update` | `SoftUpdate` |
 | | `getNews({ page?, limit?, countryId?, cityId? })` | `GET /app-news` | `Paginated<AppNews>` |
 | | `getConfig(key)` | `GET /app-config/:key` | `AppConfigValue<T>` |
@@ -188,9 +189,14 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | | `me()` | `GET /v2/users/:currentUserId` | `User` |
 | | `list({ countryId?, cityId?, country?, city?, search?, page?, limit? })` | `GET /v2/users` | `UserListItem[]` |
 | | `search(query, { tournamentId?, page?, limit? })` | `GET /v2/users/search` | `UserSearchResponse` |
-| | `updateProfile(body)` | `PUT /v2/users` | `User` |
-| | `updateRatingScale(scale)` | `PUT /users/rating-scale` | `unknown` |
+| | `updateProfile(body)` | `PUT /v2/users` | `UserProfile` |
+| | `updateRatingScale(scale)` | `PUT /users/rating-scale` | `RatingScaleResponse` (`{ ratingScale }`) |
+| | `getRatingGrades()` | `GET /users/rating-grades` | `RatingGradeBand[]` |
+| | `updateRating(userId, rating)` | `PUT /users/rating` | `UserRecord` (flat row: `country` / `city` instead of `location`) |
 | | `registerDevice({ token })` | `POST /users/device` | `void` |
+| | `unregisterDevice({ token })` | `DELETE /users/device` (JSON body) | `void` |
+| `questionnaire` | `get({ lang? })` | `GET /questionnaire` (`lang` defaults to the client locale, then `en`) | `Questionnaire` |
+| | `submit(answers)` | `POST /questionnaire/submit` (`{ answers: [{ questionId, optionId }] }`) | `QuestionnaireResult` (`{ totalScore, elo, alternativeRating, grade }`) |
 | `coaches` | `list({ countryId?, cityId?, rating?, limit?, sorting?, clubIds?, internalClubIds?, levels?, languages?, page? })` | `GET /v2/coaches` | `Coach[]` |
 | | `listAll({ country?, city?, rating?, levels?, languages?, page?, limit? })` | `GET /coaches` | `Coach[]` |
 | | `getById(id)` | `GET /coaches/:id` | `CoachDetails` |
@@ -231,6 +237,10 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | | `getById(id)` | `GET /v2/tournament/:id` | `TournamentDetails` |
 | | `getStats(id, { gender? })` | `GET /tournament/:id/stats` | `TournamentStats` |
 | | `getMatches(id)` | `GET /tournament/:id/matches` | `TournamentMatch[]` |
+| | `getStreaks(userUuid)` | `GET /v2/tournament/streaks` (by profile `uuid`) | `TournamentStreaks` |
+| | `getUserStatistic(userId, { lastMatches? })` | `GET /v2/tournament/user/:id/tournament-statistic` (`lastMatches=10` by default) | `UserTournamentStatistic` |
+| | `getUserPartners(userId)` | `GET /tournament/user/:id/partners` | `TournamentPartner[]` |
+| | `getUserOpponents(userId)` | `GET /tournament/user/:id/opponents` | `TournamentOpponent[]` |
 | | `join(body)` | `POST /tournament/add-player-with-position` | `unknown` |
 | | `initiatePayment(body)` | `POST /tournament/initiate-payment` | `PaymentInitiation` |
 | `championsLeague` | `getStandings(id)` / `getMatches(id)` / `getPlacements(id)` | `GET /champions-league/:id/{standings,matches,placements}` | `LeagueStanding[]` / `LeagueMatch[]` / `LeaguePlacement[]` |
@@ -252,6 +262,7 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | | `getSuggestions({ channel? })` | `GET /assistant/suggestions` | `{ items: AssistantSuggestion[] }` |
 | | `listConversations({ channel?, page?, limit? })` | `GET /assistant/conversations` | `Paginated<AssistantConversation>` |
 | `liveActivities` | `registerPushToStartToken(body)` | `POST /live-activities/push-to-start-token` | `void` |
+| | `unregisterPushToStartToken({ deviceId, attributesType })` | `DELETE /live-activities/push-to-start-token` (JSON body) | `void` |
 | `analytics` (likely admin / club-owner only) | `marketSummary(params)` | `GET /analytics/market-summary` | `AnalyticsData` |
 | | `clubOccupancy(params)` / `clubOccupancyWeekly(params)` / `clubOccupancyDaily(params)` / `clubOccupancyComparison(params)` | `GET /analytics/club-occupancy{,/weekly,/daily,/comparison}` | `AnalyticsData` |
 | | `timeOfDay(params)` | `GET /analytics/time-of-day` | `AnalyticsData` |
@@ -281,16 +292,17 @@ import type { User, Tournament, Club, InternalClub, Community, Paginated } from 
 
 | File | Main types |
 |---|---|
-| `src/types/common.ts` | `Paginated<T>`, `PagedResult<T>`, `PaginationMeta`, `Currency`, `Location`, `Coordinates`, `WorkingHours`, `RatingObj`, `ApiErrorBody`, `Sport`, `Gender`, `CourtType`, `Deuce`, `Visibility`, … |
-| `src/types/users.ts` | `User`, `UserListItem`, `UserSummary`, `JwtPayload` |
-| `src/types/clubs.ts` | `Club`, `InternalClub`, `ExternalClub`, `Court`, `PriceSlot`, `ClubRules`, `ClubLocation`, `TournamentClub` |
-| `src/types/tournaments.ts` | `Tournament`, `TournamentBase`, `TournamentPlayer`, `PaymentObj`, `Recurrence`, `RecurringTemplate` |
+| `src/types/common.ts` | `Paginated<T>`, `PagedResult<T>`, `PaginationMeta`, `Currency`, `Location`, `Coordinates`, `WorkingHours`, `RatingObj`, `RatingGrade`, `ApiErrorBody`, `Sport`, `Gender`, `CourtType`, `Deuce`, `Visibility`, … |
+| `src/types/users.ts` | `User`, `UserProfile`, `UserRecord`, `AuthSessionResponse`, `UserListItem`, `UserSummary`, `JwtPayload` |
+| `src/types/clubs.ts` | `Club`, `InternalClub`, `ExternalClub`, `Court`, `PriceSlot`, `ClubRules`, `ClubLocation`, `TournamentClub`, `ClubFacilityType` |
+| `src/types/tournaments.ts` | `Tournament`, `TournamentBase`, `TournamentPlayer`, `PaymentObj`, `Recurrence`, `RecurringTemplate`, `TournamentRatingType`, `TournamentRatingGroup` |
 | `src/types/communities.ts` | `Community`, `CommunityDetails`, `CommunityPlayer`, `CommunityAdmin`, `CommunityRules`, `CommunityChat` |
-| `src/types/misc.ts` | `Coach`, `Camp`, `AppNews`, `Notification`, `NotificationsPage`, `Wallet`, `SoftUpdate`, `AssistantStatus`, `PushToStartTokenBody`, `PadoTokens`, … |
+| `src/types/misc.ts` | `Coach`, `CoachLevel`, `CoachFormat`, `Camp`, `AppNews`, `Notification`, `NotificationsPage`, `Wallet`, `SoftUpdate`, `AssistantStatus`, `PushToStartTokenBody`, `PadoTokens`, … |
 | `src/types/booking.ts` | `AvailableSlotsParams`, `ClubBookingsResponse`, `PricePreviewBody`, `EquipmentSelection`, `Equipment`, … |
 | `src/types/leagues.ts` | `LeagueStanding`, `LeagueMatch`, `LeaguePlacement`, `TeamLeagueSquad`, `TeamLeagueEncounter` |
 | `src/types/locations.ts` | `LocationCountryItem`, `LocationCityItem`, `CountryStats`, `CitiesParams` |
 | `src/types/analytics.ts` | `AnalyticsParams`, `AnalyticsData`, `TopClubsResponse` |
+| `src/types/rating.ts` | `RatingGradeBand`, `Questionnaire`, `QuestionnaireAnswer`, `QuestionnaireResult`, … |
 
 ## 🗂️ Project Structure
 

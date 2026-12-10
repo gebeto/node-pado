@@ -8,3 +8,4 @@ export type * from "./booking.ts";
 export type * from "./leagues.ts";
 export type * from "./locations.ts";
 export type * from "./analytics.ts";
+export type * from "./rating.ts";

@@ -5,6 +5,16 @@
  */
 import type {
   AppNews,
+  TournamentPartner,
+  UserTournamentStatistic,
+  ClubFacilityType,
+  ExternalClub,
+  LocationCityItem,
+  LocationCountryItem,
+  PaymentObj,
+  RatingGrade,
+  RatingObj,
+  AuthSessionResponse,
   Club,
   NotificationsPage,
   OpenMatch,
@@ -17,6 +27,8 @@ import type {
   TournamentBase,
   TournamentStatus,
   User,
+  UserProfile,
+  UserRecord,
   UserSearchResponse,
   WorkingHours,
 } from "../index.ts";
@@ -168,4 +180,73 @@ export function tournamentHierarchy(t: Tournament, base: TournamentBase) {
   t.players;
   // @ts-expect-error — embedded tournaments have no players list
   base.players;
+}
+
+// ---- User profile variants -------------------------------------------------
+
+// Full profile is usable where the follower-less profile is expected.
+export function userProfileVariants(u: User, session: AuthSessionResponse, row: UserRecord) {
+  const takesProfile = (_: UserProfile) => {};
+  takesProfile(u);
+  takesProfile(session.user);
+  const token: string = session.access_token;
+  // @ts-expect-error — login user has no follower fields
+  session.user.followersCount;
+  // @ts-expect-error — never camelCased
+  session.accessToken;
+  const city: string | null = row.city;
+  // @ts-expect-error — the flat row has no nested location
+  row.location;
+  return [token, city];
+}
+
+// Account write responses are typed.
+export async function accountResponses() {
+  const sms = await client.sms.checkVerificationCode("1234");
+  const phone: string = sms.phoneNumber;
+  const scale = await client.users.updateRatingScale("ELO");
+  const s: string = scale.ratingScale;
+  const profile = await client.users.updateProfile({ countryId: 1, cityId: 2 });
+  assertType<Equal<typeof profile, UserProfile>>(true);
+  return [phone, s];
+}
+
+// ---- Confirmed location items ----------------------------------------------
+
+export function locationItems(country: LocationCountryItem, city: LocationCityItem) {
+  assertType<Equal<LocationCountryItem["dialCode"], string>>(true);
+  assertType<Equal<LocationCityItem["stateId"], number | null>>(true);
+  const iso: string = country.isoCode;
+  const tz: string = city.timezone;
+  return [iso, tz];
+}
+
+// ---- Observed enum values --------------------------------------------------
+
+// Known grade is a listed member, and the field uses the union.
+export function knownGrade(r: RatingObj) {
+  assertType<Equal<RatingObj["grade"], RatingGrade>>(true);
+  const known: Extract<RatingGrade, "C-"> = "C-";
+  return r.grade === known;
+}
+
+// Unknown facility values still type-check.
+export function futureFacility(club: ExternalClub) {
+  const facilities: ClubFacilityType[] = ["parking", "sauna"];
+  const next: ExternalClub = { ...club, facilities };
+  return next;
+}
+
+// Service fee can be null.
+export function nullServiceFee(p: PaymentObj) {
+  const next: PaymentObj = { ...p, serviceFee: null };
+  return next;
+}
+
+// Partner placeholder accepts any object; statistic keeps numeric strings.
+export function playerStats(stat: UserTournamentStatistic) {
+  const partner: TournamentPartner = { anything: 1, nested: { ok: true } };
+  const played: string = stat.tournaments.tournamentsPlayed;
+  const won: number | null = stat.matches.matchesWon;
+  return [partner, played, won];
 }

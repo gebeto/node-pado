@@ -102,7 +102,7 @@ export interface RatingObj {
   alternativeRating: number;
   nationalRating: number | null;
   /** Grade label, e.g. `A+`, `B+`, `C-`. */
-  grade: string;
+  grade: RatingGrade;
   /** Hex color for the grade badge. */
   color: string;
 }
@@ -125,3 +125,7 @@ export type Visibility = OpenUnion<"public" | "community" | "private">;
 export type EntityStatus = OpenUnion<"active" | "inactive" | "created" | "finished">;
 export type PlayerLevel = OpenUnion<"beginner" | "intermediate" | "advanced">;
 export type AppChannel = OpenUnion<"PLAYER_APP">;
+/** Rating grade label, from `A+` (strongest) down to `D-`. */
+export type RatingGrade = OpenUnion<
+  "A+" | "A" | "A-" | "B+" | "B" | "B-" | "C+" | "C" | "C-" | "D+" | "D" | "D-"
+>;

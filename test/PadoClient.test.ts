@@ -405,6 +405,30 @@ describe("session-auth", () => {
     });
   });
 
+  test("updateTokens reads a snake-case access token", async () => {
+    const seen: unknown[] = [];
+    const { client } = mockClient(
+      { accessToken: "A1", refreshToken: "R1", onTokensRefreshed: (t) => seen.push(t) },
+      [
+        json(
+          { access_token: "A2" },
+          { headers: { "set-cookie": "refreshToken=R2; Path=/; HttpOnly" } },
+        ),
+      ],
+    );
+    await client.auth.updateTokens();
+    expect(client.getTokens()).toEqual({ accessToken: "A2", refreshToken: "R2" });
+    expect(seen).toEqual([{ accessToken: "A2", refreshToken: "R2" }]);
+  });
+
+  test("updateTokens prefers access_token over accessToken", async () => {
+    const { client } = mockClient({ accessToken: "A0", refreshToken: "R1" }, [
+      json({ access_token: "A1", accessToken: "A2" }),
+    ]);
+    await client.auth.updateTokens();
+    expect(client.getTokens().accessToken).toBe("A1");
+  });
+
   test("rejected refresh leaves tokens unchanged", async () => {
     let fired = false;
     const { client } = mockClient(
