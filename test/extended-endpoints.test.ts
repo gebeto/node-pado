@@ -217,7 +217,17 @@ describe("account-auth", () => {
     await client.users.updateProfile({ firstName: "Test" });
     expect(call().method).toBe("PUT");
     expect(call().path).toBe("/v2/users");
+    expect(call().url.search).toBe("");
     expect(call().body).toEqual({ firstName: "Test" });
+  });
+
+  test("admin updates another user", async () => {
+    const { client, call } = mockClient();
+    await client.users.updateProfile({ playerLevel: "PRO" }, { userId: 9 });
+    expect(call().method).toBe("PUT");
+    expect(call().path).toBe("/v2/users");
+    expect(call().url.search).toBe("?user_id=9");
+    expect(call().body).toEqual({ playerLevel: "PRO" });
   });
 
   test("rating scale", async () => {
@@ -245,6 +255,15 @@ describe("player-search", () => {
     const { client, call } = mockClient();
     await client.users.search("anna", { tournamentId: 9 });
     expect(call().query).toContainEqual(["tournament_id", "9"]);
+  });
+
+  test("players to add to an open match", async () => {
+    const { client, call } = mockClient();
+    await client.users.search("anna", { communityId: 7, type: "open_match", id: 42, gender: "female" });
+    expect(call().query).toContainEqual(["community_id", "7"]);
+    expect(call().query).toContainEqual(["type", "open_match"]);
+    expect(call().query).toContainEqual(["id", "42"]);
+    expect(call().query).toContainEqual(["gender", "female"]);
   });
 
   test("list text filters", async () => {
@@ -316,6 +335,25 @@ describe("club-catalog", () => {
     expect(calls[1]?.url).toBe("https://api.pado.app/clubs");
   });
 
+  test("external clubs of two cities", async () => {
+    const { client, call } = mockClient();
+    await client.clubs.listExternal({ cityIds: [3, 4] });
+    expect(call().url.search).toBe("?cityIds=3&cityIds=4");
+  });
+
+  test("internal club sports", async () => {
+    const { client, call } = mockClient({}, [json({ sports: ["padel"] })]);
+    expect(await client.internalClubs.getSports(5)).toEqual({ sports: ["padel"] });
+    expect(call().path).toBe("/internal-clubs/5/sports");
+  });
+
+  test("internal clubs filtered", async () => {
+    const { client, call } = mockClient();
+    await client.internalClubs.list({ countryIds: [1], courtType: "indoor" });
+    expect(call().path).toBe("/internal-clubs");
+    expect(call().url.search).toBe("?countryIds=1&courtType=indoor");
+  });
+
   test("internal clubs", async () => {
     const { client, calls } = mockClient();
     await client.internalClubs.getSports(5);
@@ -329,8 +367,14 @@ describe("club-catalog", () => {
   });
 
   test("marketing consent get and set", async () => {
-    const { client, call } = mockClient({}, [json({ granted: false }), empty(200)]);
-    expect(await client.internalClubs.getMarketingConsent(5)).toEqual({ granted: false });
+    const { client, call } = mockClient({}, [
+      json({ granted: false, shouldAsk: true }),
+      empty(200),
+    ]);
+    expect(await client.internalClubs.getMarketingConsent(5)).toEqual({
+      granted: false,
+      shouldAsk: true,
+    });
     expect(call().path).toBe("/internal-clubs/5/marketing-consent");
     expect(await client.internalClubs.setMarketingConsent(5, true)).toBeUndefined();
     expect(call().method).toBe("PATCH");
@@ -350,20 +394,34 @@ describe("club-reviews", () => {
     expect(calls[0]?.url).toBe("https://api.pado.app/unified-clubs/int-12/reviews?page=1");
   });
 
+  test("review page passes through", async () => {
+    const page = { items: [], averageRating: 4.5, reviewsCount: 0, averageRatings: {}, meta: {} };
+    const { client } = mockClient({}, [json(page)]);
+    expect(await client.reviews.list("int-12")).toEqual(page as never);
+  });
+
   test("create", async () => {
     const { client, call } = mockClient();
-    await client.reviews.create("ext-3", { rating: 5, text: "Nice" });
+    const body = {
+      text: "Nice",
+      ratings: { courts: 5, staff: 4, lockerRooms: 3, value: 4, access: 5 },
+    };
+    await client.reviews.create("ext-3", body);
     expect(call().method).toBe("POST");
     expect(call().path).toBe("/unified-clubs/ext-3/reviews");
-    expect(call().body).toEqual({ rating: 5, text: "Nice" });
+    expect(call().body).toEqual(body);
   });
 
   test("update", async () => {
     const { client, call } = mockClient();
-    await client.reviews.update(77, { rating: 4 });
+    const body = {
+      text: "Better",
+      ratings: { courts: 4, staff: 4, lockerRooms: 4, value: 4, access: 4 },
+    };
+    await client.reviews.update(77, body);
     expect(call().method).toBe("PUT");
     expect(call().path).toBe("/unified-clubs/reviews/77");
-    expect(call().body).toEqual({ rating: 4 });
+    expect(call().body).toEqual(body);
   });
 
   test("delete", async () => {
@@ -393,6 +451,20 @@ describe("court-booking", () => {
     expect(call().url.search).toBe("?clubIds=1&clubIds=2&date=2026-01-10&duration=90");
   });
 
+  test("slots v1 city-wide padel slots", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.slots.available({ date: "2026-01-10", cityId: 2, sport: "padel", numberOfCourts: 2 });
+    expect(call().query).toEqual(
+      q({ cityId: 2, date: "2026-01-10", numberOfCourts: 2, sport: "padel" }),
+    );
+  });
+
+  test("slots v2 several courts", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.slots.availableV2({ dateFrom: "2026-01-10", dateTo: "2026-01-11", numberOfCourts: 2 });
+    expect(call().query).toContainEqual(["numberOfCourts", "2"]);
+  });
+
   test("slots v2 city-wide", async () => {
     const { client, call } = mockClient({}, [json([])]);
     await client.slots.availableV2({
@@ -408,17 +480,28 @@ describe("court-booking", () => {
   });
 
   test("club bookings", async () => {
-    const res = { bookings: [{ id: 1 }] };
+    const res = { bookings: [{ id: 1 }], courtOccupancySummary: [] };
     const { client, call } = mockClient({}, [json(res)]);
     const params = { clubId: 5, from: "2026-01-10T00:00:00Z", to: "2026-01-11T00:00:00Z" };
-    expect(await client.bookings.listForClub(params)).toEqual(res);
+    expect(await client.bookings.listForClub(params)).toEqual(res as never);
     expect(call().path).toBe("/v2/bookings");
     expect(call().query).toEqual(q(params));
   });
 
+  test("bookings of one coach", async () => {
+    const { client, call } = mockClient();
+    await client.bookings.listForClub({ clubId: 5, from: "f", to: "t", coachId: 8, page: 2 });
+    expect(call().query).toEqual(q({ clubId: 5, coachId: 8, from: "f", page: 2, to: "t" }));
+  });
+
   test("create booking", async () => {
     const { client, call } = mockClient();
-    const body = { courtId: 1, startTime: "2026-01-10T10:00:00Z", endTime: "2026-01-10T11:30:00Z" };
+    const body = {
+      courtId: 1,
+      startTime: "2026-01-10T10:00:00Z",
+      endTime: "2026-01-10T11:30:00Z",
+      totalAmount: 40,
+    };
     await client.bookings.create(body);
     expect(call().method).toBe("POST");
     expect(call().path).toBe("/bookings");
@@ -430,7 +513,24 @@ describe("court-booking", () => {
     expect(await client.bookings.cancel(33)).toBeUndefined();
     expect(call().method).toBe("PATCH");
     expect(call().path).toBe("/bookings/33/cancel");
+    expect(call().url.search).toBe("?cancelThisAndFollowing=false");
     expect(call().init.body).toBeUndefined();
+  });
+
+  test("cancel a recurring series with refund", async () => {
+    const { client, call } = mockClient({}, [empty(200)]);
+    await client.bookings.cancel(33, { cancelThisAndFollowing: true, refundStatus: "REFUND_WALLET" });
+    expect(call().method).toBe("PATCH");
+    expect(call().path).toBe("/bookings/33/cancel");
+    expect(call().url.search).toBe("?cancelThisAndFollowing=true");
+    expect(call().body).toEqual({ refundStatus: "REFUND_WALLET" });
+  });
+
+  test("cancel accepts call options third", async () => {
+    const { client, call } = mockClient({}, [empty(200)]);
+    const ctrl = new AbortController();
+    await client.bookings.cancel(33, {}, { signal: ctrl.signal });
+    expect(call().init.signal).toBe(ctrl.signal);
   });
 
   test("price preview with equipment", async () => {
@@ -447,24 +547,52 @@ describe("court-booking", () => {
     expect(call().body).toEqual(body);
   });
 
+  test("price preview with a pass", async () => {
+    const { client, call } = mockClient();
+    await client.bookings.pricePreview({ courtId: 1, passId: 4 });
+    expect(call().body).toEqual({ courtId: 1, passId: 4 });
+  });
+
   test("initiate payment", async () => {
     const { client, call } = mockClient();
-    await client.bookings.initiatePayment({ bookingId: 33 });
+    const body = { courtId: 1, startTime: "s", endTime: "e" };
+    await client.bookings.initiatePayment(body);
+    expect(call().method).toBe("POST");
     expect(call().path).toBe("/bookings/initiate-payment");
-    expect(call().body).toEqual({ bookingId: 33 });
+    expect(call().body).toEqual(body);
   });
 
   test("equipment: court takes precedence", async () => {
     const { client, call } = mockClient({}, [json([])]);
-    await client.bookings.listEquipment({ internalClubId: 5, courtId: 9, sports: ["padel"] });
+    await client.bookings.listEquipment({
+      internalClubId: 5,
+      courtId: 9,
+      sports: ["padel"],
+      startTime: "s",
+      endTime: "e",
+    });
     expect(call().path).toBe("/bookings/equipments");
-    expect(call().query).toEqual(q({ courtId: 9, internalClubId: 5 }));
+    expect(call().query).toEqual(q({ courtId: 9, endTime: "e", internalClubId: 5, startTime: "s" }));
   });
 
   test("equipment: sports comma-joined", async () => {
     const { client, call } = mockClient({}, [json([])]);
-    await client.bookings.listEquipment({ internalClubId: 5, sports: ["padel", "tennis"] });
-    expect(call().url.search).toBe("?internalClubId=5&sports=padel%2Ctennis");
+    await client.bookings.listEquipment({
+      internalClubId: 5,
+      sports: ["padel", "tennis"],
+      startTime: "s",
+      endTime: "e",
+    });
+    expect(call().query).toEqual(
+      q({ endTime: "e", internalClubId: 5, sports: "padel,tennis", startTime: "s" }),
+    );
+    expect(call().url.search).toContain("sports=padel%2Ctennis");
+  });
+
+  test("equipment: court without club id", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.bookings.listEquipment({ courtId: 9, startTime: "s", endTime: "e" });
+    expect(call().query).toEqual(q({ courtId: 9, endTime: "e", startTime: "s" }));
   });
 
   test("equipment: hidden items returned", async () => {
@@ -473,7 +601,7 @@ describe("court-booking", () => {
       { id: 2, name: "Balls", isVisible: false },
     ];
     const { client } = mockClient({}, [json(items)]);
-    const res = await client.bookings.listEquipment({ internalClubId: 5 });
+    const res = await client.bookings.listEquipment({ internalClubId: 5, startTime: "s", endTime: "e" });
     expect(res).toEqual(items);
   });
 });
@@ -510,6 +638,24 @@ describe("tournament-play", () => {
     expect(calls[0]?.url).toBe("https://api.pado.app/v2/tournament");
   });
 
+  test("featured tournaments in a city", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.tournaments.list({ cityId: 2, isFeatured: true });
+    expect(call().url.search).toBe("?cityId=2&isFeatured=true");
+  });
+
+  test("several clubs", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.tournaments.list({ compositeClubId: ["int-1", "ext-2"] });
+    expect(call().url.search).toBe("?compositeClubId=int-1&compositeClubId=ext-2");
+  });
+
+  test("single club id", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.tournaments.list({ compositeClubId: "int-1" });
+    expect(call().url.search).toBe("?compositeClubId=int-1");
+  });
+
   test("comma communities and repeated formats", async () => {
     const { client, call } = mockClient({}, [json([])]);
     await client.tournaments.list({ communityIds: [171, 172], format: ["americano", "mexicano"] });
@@ -524,11 +670,9 @@ describe("tournament-play", () => {
   });
 
   test("community tournaments", async () => {
-    const { client, calls } = mockClient({}, [json([]), json([])]);
+    const { client, calls } = mockClient({}, [json([])]);
     await client.communities.getTournaments(171, { status: "finished" });
-    await client.communities.getTournaments(171);
     expect(calls[0]?.url).toBe("https://api.pado.app/v2/communities/171/tournaments?status=finished");
-    expect(calls[1]?.url).toBe("https://api.pado.app/v2/communities/171/tournaments");
   });
 
   test("stats and matches", async () => {
@@ -541,17 +685,20 @@ describe("tournament-play", () => {
 
   test("join", async () => {
     const { client, call } = mockClient();
-    await client.tournaments.join({ tournamentId: 500, position: 1 });
+    const body = { tournamentId: 500, player1Id: 7, role: "player", position: 1 };
+    await client.tournaments.join(body);
     expect(call().method).toBe("POST");
     expect(call().path).toBe("/tournament/add-player-with-position");
-    expect(call().body).toEqual({ tournamentId: 500, position: 1 });
+    expect(call().body).toEqual(body);
   });
 
   test("initiate payment", async () => {
     const { client, call } = mockClient();
-    await client.tournaments.initiatePayment({ tournamentId: 500 });
+    const body = { tournamentId: 500, paymentPlayerIds: [7], redirectUrl: "https://example.com/done" };
+    await client.tournaments.initiatePayment(body);
+    expect(call().method).toBe("POST");
     expect(call().path).toBe("/tournament/initiate-payment");
-    expect(call().body).toEqual({ tournamentId: 500 });
+    expect(call().body).toEqual(body);
   });
 });
 
@@ -570,6 +717,29 @@ describe("league-standings", () => {
       "/champions-league/500/matches",
       "/champions-league/500/placements",
     ]);
+  });
+
+  test("standings of a phase", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.championsLeague.getStandings(500, { phase: "upper" });
+    expect(call().path).toBe("/champions-league/500/standings");
+    expect(call().url.search).toBe("?phase=upper");
+  });
+
+  test("selected match blocks", async () => {
+    const { client, call } = mockClient();
+    await client.championsLeague.getMatches(500, {
+      include: ["group_stage", "champions"],
+      stages: ["FINAL"],
+    });
+    expect(call().query).toEqual(q({ include: "group_stage,champions", stages: "FINAL" }));
+  });
+
+  test("encounter stages", async () => {
+    const { client, call } = mockClient();
+    await client.teamLeague.getEncounters(600, { stages: ["SF", "FINAL"] });
+    expect(call().path).toBe("/team-league/600/encounters");
+    expect(call().query).toEqual(q({ stages: "SF,FINAL" }));
   });
 
   test("champions league schedule", async () => {
@@ -604,6 +774,33 @@ describe("coaching", () => {
     await client.coaches.listAll({ city: "Lviv", languages: ["en", "uk"], rating: 4.5 });
     expect(call().path).toBe("/coaches");
     expect(call().url.search).toBe("?city=Lviv&languages=en&languages=uk&rating=4.5");
+  });
+
+  test("directory by club and availability", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.coaches.listAll({
+      internalClubIds: [5],
+      availableFrom: "2026-01-10T10:00:00Z",
+      sorting: "rating",
+    });
+    expect(call().query).toEqual(
+      q({ availableFrom: "2026-01-10T10:00:00Z", internalClubIds: 5, sorting: "rating" }),
+    );
+    expect(call().url.search).toContain("availableFrom=2026-01-10T10%3A00%3A00Z");
+  });
+
+  test("coaches free in a window", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.coaches.list({ availableFrom: "a", availableTo: "b", city: "Lviv" });
+    expect(call().path).toBe("/v2/coaches");
+    expect(call().query).toEqual(q({ availableFrom: "a", availableTo: "b", city: "Lviv" }));
+  });
+
+  test("coaches for a court", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.coaches.getAvailability({ from: "f", to: "t", courtId: 9 });
+    expect(call().path).toBe("/coaches/availability");
+    expect(call().query).toEqual(q({ courtId: 9, from: "f", to: "t" }));
   });
 
   test("club-scoped filters keep one-decimal rating", async () => {
@@ -660,10 +857,17 @@ describe("geo-locations", () => {
     expect(call().url.search).toBe("?countryId=1");
   });
 
+  test("cities of a state", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.locations.cities({ countryId: 1, stateId: 4 });
+    expect(call().url.search).toBe("?countryId=1&stateId=4");
+  });
+
   test("states", async () => {
-    const { client, calls } = mockClient({}, [json([])]);
-    await client.locations.states();
-    expect(calls[0]?.url).toBe("https://api.pado.app/locations/states");
+    const { client, call } = mockClient({}, [json([])]);
+    await client.locations.states({ countryId: 1 });
+    expect(call().path).toBe("/locations/states");
+    expect(call().url.search).toBe("?countryId=1");
   });
 });
 
@@ -674,7 +878,8 @@ describe("geo-locations", () => {
 describe("analytics", () => {
   test("blank filters are dropped", async () => {
     const { client, call } = mockClient();
-    await client.analytics.marketSummary({ country: "", city: "Lviv", x: null });
+    // Keys outside the typed params still pass through the cleaning at runtime.
+    await client.analytics.marketSummary({ country: "", city: "Lviv", x: null } as never);
     expect(call().path).toBe("/analytics/market-summary");
     expect(call().url.search).toBe("?city=Lviv");
   });
@@ -682,9 +887,9 @@ describe("analytics", () => {
   test("market endpoint paths", async () => {
     const { client, calls } = mockClient();
     await client.analytics.clubOccupancyWeekly();
-    await client.analytics.clubOccupancy({ a: 1 });
-    await client.analytics.clubOccupancyComparison({ a: 1 });
-    await client.analytics.timeOfDay({ a: 1 });
+    await client.analytics.clubOccupancy({ cityId: 1 });
+    await client.analytics.clubOccupancyComparison({ weeks: 2 });
+    await client.analytics.timeOfDay({ clubId: 1 });
     await client.analytics.locations();
     expect(calls[0]?.url).toBe("https://api.pado.app/analytics/club-occupancy/weekly");
     expect(calls.slice(1).map((c) => new URL(c.url).pathname)).toEqual([
@@ -697,8 +902,14 @@ describe("analytics", () => {
 
   test("daily occupancy", async () => {
     const { client, call } = mockClient();
-    await client.analytics.clubOccupancyDaily({ dateFrom: "2026-01-01", dateTo: "2026-01-31" });
+    await client.analytics.clubOccupancyDaily({ from: "2026-01-01", to: "2026-01-31" });
     expect(call().path).toBe("/analytics/club-occupancy/daily");
+    expect(call().query).toEqual(q({ from: "2026-01-01", to: "2026-01-31" }));
+  });
+
+  test("daily occupancy passes untyped keys through", async () => {
+    const { client, call } = mockClient();
+    await client.analytics.clubOccupancyDaily({ dateFrom: "2026-01-01", dateTo: "2026-01-31" } as never);
     expect(call().query).toEqual(q({ dateFrom: "2026-01-01", dateTo: "2026-01-31" }));
   });
 
@@ -727,7 +938,7 @@ describe("analytics", () => {
 
   test("top clubs page, raw array passes through", async () => {
     const { client, call } = mockClient({}, [json([{ id: 1 }])]);
-    expect(await client.internalAnalytics.topClubs({ page: 2, limit: 10 })).toEqual([{ id: 1 }]);
+    expect(await client.internalAnalytics.topClubs({ page: 2, limit: 10 })).toEqual([{ id: 1 }] as never);
     expect(call().path).toBe("/analytics/internal-clubs/top-clubs");
     expect(call().query).toEqual(q({ page: 2, limit: 10 }));
   });
@@ -756,6 +967,12 @@ describe("player-rating", () => {
     const { client, call } = mockClient();
     await client.questionnaire.get({ lang: "uk" });
     expect(call().query).toEqual(q({ lang: "uk" }));
+  });
+
+  test("questionnaire single block", async () => {
+    const { client, call } = mockClient();
+    await client.questionnaire.get({ lang: "en", block: 2 });
+    expect(call().query).toEqual(q({ block: 2, lang: "en" }));
   });
 
   test("submit answers", async () => {
@@ -825,6 +1042,13 @@ describe("player-stats", () => {
     expect(await client.tournaments.getUserOpponents(7)).toEqual([]);
     expect(call().path).toBe("/tournament/user/7/opponents");
     expect(call().query).toEqual([]);
+  });
+
+  test("partners in won matches", async () => {
+    const { client, call } = mockClient({}, [json([])]);
+    await client.tournaments.getUserPartners(7, { filter: "won" });
+    expect(call().path).toBe("/tournament/user/7/partners");
+    expect(call().url.search).toBe("?filter=won");
   });
 });
 

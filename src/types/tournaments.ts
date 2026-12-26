@@ -6,10 +6,14 @@ import type {
   Gender,
   ISODateString,
   OpenUnion,
+  MatchResultFilter,
+  RatingObj,
   TimeString,
+  UserTournamentRole,
   Visibility,
 } from "./common.ts";
 import type { TournamentClub } from "./clubs.ts";
+import type { UserRole, UserType } from "./users.ts";
 
 export type TournamentFormat = OpenUnion<
   "americano" | "mexicano" | "king_of_court" | "super_winners_court"
@@ -32,10 +36,96 @@ export type TournamentTypedType = OpenUnion<
   "home_screen" | "home_all" | "communities_upcoming" | "communities_past"
 >;
 
+/** Enrollment of a tournament: singles, pairs or team league squads. */
+export type TournamentEnrollment = OpenUnion<"single" | "double" | "team">;
+
+/**
+ * `GET /v3/tournament/typed`. `communityIds` is comma-joined; `format` and
+ * `compositeClubId` use repeated keys.
+ */
 export interface TournamentTypedParams {
   type: TournamentTypedType;
+  /** Defaults to the signed-in user server-side. */
   userId?: number;
   communityIds?: number[];
+  dateFrom?: DateString;
+  dateTo?: DateString;
+  ratingFrom?: number;
+  ratingTo?: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRatingFrom?: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRatingTo?: number;
+  format?: TournamentFormat[];
+  enrollment?: TournamentEnrollment;
+  countryId?: number;
+  cityId?: number;
+  /** `int-<id>` or `ext-<id>`. */
+  compositeClubId?: string[];
+  /** What `communityIds` refers to on the community tabs. */
+  entityType?: OpenUnion<"COMMUNITY" | "INTERNAL_CLUB">;
+  source?: OpenUnion<"internal" | "external">;
+  isFeatured?: boolean;
+  /** Ignore the visibility window. */
+  includeNotYetVisible?: boolean;
+  /** Applies to `home_screen`. */
+  limit?: number;
+}
+
+/** User of a tournament or open match registration (`UserInfoDto`). */
+export interface ActivityUser {
+  id: number;
+  gender?: Gender | null;
+  firstName?: string;
+  lastName?: string;
+  /** `null` for an invited player who has not answered yet. */
+  email: string | null;
+  phone?: string | null;
+  telegram?: string | null;
+  instagram?: string | null;
+  whatsapp?: string | null;
+  rating: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRating?: number | null;
+  countryId?: number | null;
+  ratingObj?: Partial<RatingObj> | null;
+  isMobilePhoneVerified: boolean;
+  photo_link?: string | null;
+  role: UserRole;
+  type: UserType;
+  isDeleted: boolean;
+  isPaid: boolean;
+  paymentHoldExpiresAt?: ISODateString | null;
+  isPaymentInProgress: boolean;
+  paymentMethod?: string | null;
+  notes?: string | null;
+}
+
+/** A registration in a tournament or open match (`TournamentParticipantDto`). */
+export interface TournamentParticipant {
+  id: number;
+  userId: number;
+  tournamentId: number;
+  pairId?: number;
+  teamLeagueSquadId?: number | null;
+  role: UserTournamentRole;
+  /** `pending` only for invited open match players. */
+  invitationStatus: OpenUnion<"pending" | "confirmed">;
+  paymentHoldExpiresAt?: ISODateString | null;
+  isPaymentInProgress: boolean;
+  /** Open matches: 1–2 is the first team, 3–4 the second. */
+  position: number;
+  gender?: Gender | null;
+  user: ActivityUser;
+}
+
+/** An administrator of a tournament or open match (`TournamentAdministratorDto`). */
+export interface TournamentAdministrator {
+  id: number;
+  adminId: number;
+  tournamentId: number;
+  role: OpenUnion<"main" | "secondary">;
+  admin: ActivityUser;
 }
 
 export interface CourtListItem {
@@ -225,6 +315,10 @@ export interface TournamentListParams {
   dateTo?: DateString;
   ratingFrom?: number;
   ratingTo?: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRatingFrom?: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRatingTo?: number;
   format?: TournamentFormat[];
   enrollment?: Enrollment;
   /** Commonly `all`. */
@@ -233,28 +327,91 @@ export interface TournamentListParams {
   is_show_filled_out?: boolean;
   city?: string;
   country?: string;
-  /** `int-<id>` or `ext-<id>`. */
-  compositeClubId?: string;
+  cityId?: number;
+  countryId?: number;
+  /** `int-<id>` or `ext-<id>`; an array uses repeated keys. */
+  compositeClubId?: string | string[];
   communityIds?: number[];
   /** Comma-separated statuses, e.g. `created,in_progress,draw`. */
   status?: string;
+  isFeatured?: boolean;
   limit?: number;
 }
+
+/** `status` of `GET /v2/communities/:id/tournaments`. */
+export type CommunityTournamentFilter = OpenUnion<
+  "active" | "finished" | "all" | "upcoming" | "past"
+>;
 
 /** `GET /v2/tournament/:id`. TODO: response shape not confirmed. */
 export type TournamentDetails = Record<string, unknown>;
 
-/** `GET /tournament/:id/stats`. TODO: response shape not confirmed. */
-export type TournamentStats = Record<string, unknown>;
+/** `GET /tournament/:id/stats` (`TournamentParticipantsStatsDto`). */
+export interface TournamentStats {
+  tournamentName: string;
+  enrollmentType: TournamentEnrollment;
+  /** Mixed-format half the standings cover; `null` for the whole table. */
+  gender: Gender | null;
+  /** Participant statistics. Item shape not described by the server. */
+  participants: unknown[];
+}
 
 /** TODO: response shape not confirmed. */
 export type TournamentMatch = Record<string, unknown>;
 
-/** Body of `POST /tournament/add-player-with-position`. Field names not confirmed. */
-export type JoinTournamentBody = {
-  tournamentId?: number;
+/** Company billing details for a B2B e-invoice (`InvoiceCompanyDataDto`). */
+export interface InvoiceCompanyData {
+  /** Polish NIP. */
+  taxId: string;
+  companyName: string;
+  address: string;
+  postalCode: string;
+  cityName: string;
+  /** Defaults to the account email. */
+  email?: string;
+  /** Save these details to the profile for later payments. */
+  saveForNextTime?: boolean;
+}
+
+/** Body of `POST /tournament/add-player-with-position` (`AddPlayerOrPairWithPositionDto`). */
+export interface JoinTournamentBody {
+  tournamentId: number;
+  /** The player registering. */
+  player1Id: number;
+  role: UserTournamentRole;
+  player2Id?: number;
+  /** Placeholder partner name when no second player is known yet. */
+  placeholderName?: string;
+  /** Existing pair to join. */
+  pairId?: number;
+  /** Required for team league tournaments, not allowed otherwise. */
+  squadId?: number;
+  player1Gender?: Gender;
+  player2Gender?: Gender;
+  /** Auto-calculated when omitted. */
   position?: number;
-} & Record<string, unknown>;
+  /** Payment reference returned by `initiatePayment`. */
+  payment_intent_id?: string;
+  /** Deprecated: use `payment_intent_id`. */
+  invoice_id?: string;
+  /** Request a B2B e-invoice instead of a receipt. */
+  needsInvoice?: boolean;
+  /** Required when `needsInvoice` is `true`. */
+  invoiceCompany?: InvoiceCompanyData;
+}
+
+/** Body of `POST /tournament/initiate-payment` (`CreateTournamentPaymentIntentDto`). */
+export interface TournamentPaymentBody {
+  tournamentId: number;
+  /** Players paid by this payment (sent as given; the server documents strings). */
+  paymentPlayerIds: (number | string)[];
+  redirectUrl: string;
+  source?: OpenUnion<"pado_web" | "pado_crm" | "pado_app" | "other" | "partner_api">;
+  /** Charge the community wallet first. */
+  isWalletPayment?: boolean;
+  /** Existing pair the single paid player joins (double tournaments). */
+  pairId?: number;
+}
 
 /**
  * Item of `GET /v2/tournament` and `/v2/communities/:id/tournaments`.
@@ -288,8 +445,18 @@ export interface UserTournamentStatisticParams {
   lastMatches?: number;
 }
 
-/** TODO: response shape not confirmed (only empty results seen). */
-export type RatingHistoryEntry = Record<string, unknown>;
+/** A point of a player's rating history (`RatingHistoryItemV2Dto`). */
+export interface RatingHistoryEntry {
+  /** Match date. */
+  date: ISODateString;
+  rating: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRating: number;
+  /** `null` for the current-rating snapshot. */
+  matchId: number | null;
+  /** `null` for the current-rating snapshot. */
+  matchResult: MatchResultFilter | null;
+}
 
 /** `GET /v2/tournament/user/:id/tournament-statistic`. */
 export interface UserTournamentStatistic {
@@ -310,8 +477,31 @@ export interface UserTournamentStatistic {
   };
 }
 
-/** Item of `GET /tournament/user/:id/partners`. TODO: response shape not confirmed (only empty results seen). */
-export type TournamentPartner = Record<string, unknown>;
+/**
+ * A frequent partner or opponent (`UserMatchStatsDto`). Only empty lists have
+ * been seen live, so extra fields are allowed.
+ */
+export interface UserMatchStats {
+  userId: number;
+  firstName: string;
+  lastName: string;
+  photoLink: string | null;
+  rating: number;
+  /** Alternative scale in thousandths (`3230` = 3.23). */
+  alternativeRating: number | null;
+  /** Matches played together (partners) or against each other (opponents). */
+  matchesCount: number;
+  isDeleted: boolean;
+  [key: string]: unknown;
+}
 
-/** Item of `GET /tournament/user/:id/opponents`. TODO: response shape not confirmed (only empty results seen). */
-export type TournamentOpponent = Record<string, unknown>;
+/** Item of `GET /tournament/user/:id/partners`. */
+export type TournamentPartner = UserMatchStats;
+
+/** Item of `GET /tournament/user/:id/opponents`. */
+export type TournamentOpponent = UserMatchStats;
+
+/** `filter` of partner / opponent stats. */
+export interface UserMatchStatsParams {
+  filter?: MatchResultFilter;
+}

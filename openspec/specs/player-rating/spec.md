@@ -7,7 +7,7 @@ Lets a player work out and set their playing level the way the app's onboarding 
 ## Requirements
 
 ### Requirement: Level questionnaire
-`questionnaire.get({ lang })` SHALL send `GET /questionnaire?lang=<lang>`. `lang` SHALL default to the client's `locale` option, then to `en`. It resolves to `{ totalBlocks, blocks }`. Each block holds questions, and each question holds options with `id`, `key`, `label`, `points` and `iconUrl`.
+`questionnaire.get({ lang, block })` SHALL send `GET /questionnaire?lang=<lang>`, with `block` (1-based) only when it is given. `lang` SHALL default to the client's `locale` option, then to `en`. It resolves to `{ totalBlocks, blocks }`. Each block holds questions, and each question holds options with `id`, `key`, `label`, `points` and `iconUrl`.
 
 #### Scenario: Default language
 - **WHEN** a client without a `locale` option calls `questionnaire.get()`
@@ -16,6 +16,10 @@ Lets a player work out and set their playing level the way the app's onboarding 
 #### Scenario: Explicit language
 - **WHEN** `questionnaire.get({ lang: "uk" })` is called
 - **THEN** the query is exactly `lang=uk`
+
+#### Scenario: Single block
+- **WHEN** `questionnaire.get({ lang: "en", block: 2 })` is called
+- **THEN** the query is exactly `block=2&lang=en`
 
 ### Requirement: Questionnaire submission
 `questionnaire.submit(answers)` SHALL send `POST /questionnaire/submit` with the JSON body `{ "answers": answers }`, where each answer is `{ questionId, optionId }`. It resolves to the scored result `{ totalScore, elo, alternativeRating, grade }`. Submitting does not change the user's rating by itself.

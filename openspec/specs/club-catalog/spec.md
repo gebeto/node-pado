@@ -43,7 +43,7 @@ Exposes the club directory endpoints the web app uses: paginated unified clubs, 
 - **THEN** a `GET /unified-clubs/facilities` is sent
 
 ### Requirement: External clubs list and detail
-`clubs.listExternal({ lang })` SHALL send `GET /clubs`, and `clubs.getExternalById(id, { lang })` SHALL send `GET /clubs/<id>`. Each SHALL add `lang` to the query only when it is given.
+`clubs.listExternal({ lang, countries, cities, countryIds, cityIds })` SHALL send `GET /clubs`, and `clubs.getExternalById(id, { lang })` SHALL send `GET /clubs/<id>`. Each SHALL add `lang` to the query only when it is given. In `clubs.listExternal`, non-empty `countries`, `cities`, `countryIds` and `cityIds` arrays SHALL use the repeated-key array format.
 
 #### Scenario: Detail with language
 - **WHEN** `clubs.getExternalById(10, { lang: "uk" })` is called
@@ -53,20 +53,32 @@ Exposes the club directory endpoints the web app uses: paginated unified clubs, 
 - **WHEN** `clubs.listExternal()` is called
 - **THEN** a `GET /clubs` is sent with no query string
 
+#### Scenario: External clubs of two cities
+- **WHEN** `clubs.listExternal({ cityIds: [3, 4] })` is called
+- **THEN** the query is exactly `cityIds=3&cityIds=4`
+
 ### Requirement: Internal clubs
-`internalClubs.list(params)` SHALL send `GET /internal-clubs` with the given parameters, `internalClubs.getById(id)` SHALL send `GET /internal-clubs/<id>`, and `internalClubs.getSports(id)` SHALL send `GET /internal-clubs/<id>/sports`.
+`internalClubs.list(params)` SHALL send `GET /internal-clubs` with the given `courtType`, and non-empty `countries`, `cities`, `countryIds` and `cityIds` arrays in the repeated-key array format. `internalClubs.getById(id)` SHALL send `GET /internal-clubs/<id>`. `internalClubs.getSports(id)` SHALL send `GET /internal-clubs/<id>/sports` and resolve to `{ sports }`, a list of sports.
 
 #### Scenario: Internal club sports
-- **WHEN** `internalClubs.getSports(5)` is called
-- **THEN** a `GET /internal-clubs/5/sports` is sent
+- **WHEN** `internalClubs.getSports(5)` is called and the server answers `{ "sports": ["padel"] }`
+- **THEN** a `GET /internal-clubs/5/sports` is sent and the call resolves to `{ sports: ["padel"] }`
 
 #### Scenario: Internal club by id
 - **WHEN** `internalClubs.getById(5)` is called
 - **THEN** a `GET /internal-clubs/5` is sent
 
+#### Scenario: Internal clubs filtered
+- **WHEN** `internalClubs.list({ countryIds: [1], courtType: "indoor" })` is called
+- **THEN** the query is exactly `countryIds=1&courtType=indoor`
+
 ### Requirement: Marketing consent
-`internalClubs.getMarketingConsent(id)` SHALL send `GET /internal-clubs/<id>/marketing-consent`. `internalClubs.setMarketingConsent(id, granted)` SHALL send `PATCH /internal-clubs/<id>/marketing-consent` with the JSON body `{ "granted": <granted> }` and resolve to `void`.
+`internalClubs.getMarketingConsent(id)` SHALL send `GET /internal-clubs/<id>/marketing-consent` and resolve to `{ granted, shouldAsk }`. `internalClubs.setMarketingConsent(id, granted)` SHALL send `PATCH /internal-clubs/<id>/marketing-consent` with the JSON body `{ "granted": <granted> }` and resolve to `void`.
 
 #### Scenario: Grant consent
 - **WHEN** `internalClubs.setMarketingConsent(5, true)` is called
 - **THEN** a `PATCH /internal-clubs/5/marketing-consent` is sent with the body `{ "granted": true }`
+
+#### Scenario: Read consent
+- **WHEN** `internalClubs.getMarketingConsent(5)` is called and the server answers `{ "granted": false, "shouldAsk": true }`
+- **THEN** the call resolves to `{ granted: false, shouldAsk: true }`

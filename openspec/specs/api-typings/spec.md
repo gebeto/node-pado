@@ -42,15 +42,19 @@ A club SHALL be typed as a union of internal and external clubs, told apart by a
 - **THEN** `club.clubName` is accessible without a cast, and `club.bookingUrl` is a type error
 
 ### Requirement: Placeholder types for unobserved shapes
-Response shapes seen only as empty collections SHALL be typed as open records (`Record<string, unknown>`) marked TODO. This applies to bookings, open matches, trainings, community races, assistant conversations, tournament partners and opponents, and rating-history entries. The `update-tokens` response SHALL stay a best-guess type, because only an error response was observed.
+Response shapes that neither the live API nor the server's OpenAPI description defines SHALL be typed as open records (`Record<string, unknown>`) marked TODO. This applies to bookings, because the OpenAPI `BookingEntity` has no properties. The `update-tokens` response SHALL stay a best-guess type, because only an error response was observed and the OpenAPI description defines no body.
 
 #### Scenario: Placeholder accepts any object
-- **WHEN** the server returns an open match with any fields
-- **THEN** the value is assignable to `OpenMatch` without a type error
+- **WHEN** the server returns a booking with any fields
+- **THEN** the value is assignable to `Booking` without a type error
 
 #### Scenario: Partner placeholder
-- **WHEN** the server returns a partner item with any fields
-- **THEN** the value is assignable to the partner item type without a type error
+- **WHEN** the server returns a partner item with fields beyond the documented ones
+- **THEN** the value is still assignable to the partner item type without a type error
+
+#### Scenario: Former placeholder is now typed
+- **WHEN** a consumer reads `matchesCount` from an item returned by `tournaments.getUserPartners()`
+- **THEN** it is typed as `number` without a cast
 
 ### Requirement: Nullable response fields
 A response field that the server has returned as `null` SHALL be typed as its expected value type plus `| null`, never as plain `null`. A field the server has omitted from some responses SHALL be optional (`?`).
@@ -111,3 +115,32 @@ The full profile from `GET /v2/users/:id` SHALL be typed as `User`. The profile 
 #### Scenario: Service fee null
 - **WHEN** the server returns a tournament whose `paymentObj.serviceFee` is `null`
 - **THEN** the value is assignable to `Tournament` without a type error
+
+### Requirement: Types from the server OpenAPI description
+When the live API has not shown a shape but the server's OpenAPI description defines it, the type SHALL follow that description. Field names and requiredness SHALL match it, `nullable` fields SHALL add `| null`, and enums SHALL become open unions. This covers open matches, trainings, community races, assistant conversations, partner/opponent items, rating-history items, club reviews, price preview, payment initiation, league views, analytics responses and `auth.me`.
+
+#### Scenario: Optional DTO field
+- **WHEN** the description marks `OpenMatchResponseDto.club` as not required
+- **THEN** `OpenMatch["club"]` is optional
+
+#### Scenario: Enum stays open
+- **WHEN** the server returns a community race whose `status` is a value the description does not list
+- **THEN** the value is assignable to `CommunityRace` without a type error
+
+### Requirement: Typed request bodies from the OpenAPI description
+The request bodies for booking creation, booking payment, booking price preview, tournament payment and tournament join SHALL be typed after the matching DTOs in the server's OpenAPI description. Required DTO fields SHALL be required properties, and unknown extra keys SHALL be rejected at compile time.
+
+#### Scenario: Tournament payment body
+- **WHEN** a consumer calls `tournaments.initiatePayment({ tournamentId: 1 })` without `paymentPlayerIds` and `redirectUrl`
+- **THEN** it is a type error
+
+#### Scenario: Unknown key rejected
+- **WHEN** a consumer passes `{ courtId: 1, startTime: "s", endTime: "e", totalAmount: 10, foo: 1 }` to `bookings.create`
+- **THEN** it is a type error
+
+### Requirement: Typed analytics parameters and responses
+Each analytics method SHALL accept a parameter type that lists the query keys the OpenAPI description gives for its endpoint, and SHALL resolve to that endpoint's response DTO type. `internalAnalytics.topClubs` SHALL keep accepting both the array and the envelope response.
+
+#### Scenario: Market summary typed
+- **WHEN** a consumer awaits `analytics.marketSummary({ from: "2026-01-01", to: "2026-01-31" })`
+- **THEN** `totalClubs` on the result is typed as `number`

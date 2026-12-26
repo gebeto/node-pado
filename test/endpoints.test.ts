@@ -118,6 +118,12 @@ describe("clubs", () => {
     expect(call().query).toEqual(q({ countryIds: "3" }));
   });
 
+  test("list by country name and court type", async () => {
+    const { client, call } = mockClient();
+    await client.clubs.list({ countries: ["Poland"], courtType: "indoor" });
+    expect(call().url.search).toBe("?countries=Poland&courtType=indoor");
+  });
+
   test("locations", async () => {
     const { client, call } = mockClient();
     await client.clubs.getLocations();
@@ -162,6 +168,26 @@ describe("events", () => {
     expect(call().query).toEqual(q({ type: "home_screen", userId: 7 }));
   });
 
+  test("tournaments: filtered home feed", async () => {
+    const { client, call } = mockClient();
+    await client.tournaments.typed({
+      type: "home_all",
+      cityId: 2,
+      format: ["americano", "mexicano"],
+      limit: 5,
+    });
+    expect(call().url.search).toBe(
+      "?type=home_all&cityId=2&format=americano&format=mexicano&limit=5",
+    );
+    expect(call().query).toEqual([
+      ["cityId", "2"],
+      ["format", "americano"],
+      ["format", "mexicano"],
+      ["limit", "5"],
+      ["type", "home_all"],
+    ]);
+  });
+
   test("open matches: communityIds as a JSON array of strings", async () => {
     const { client, call } = mockClient();
     await client.openMatches.typed({
@@ -180,11 +206,38 @@ describe("events", () => {
     expect(call().query).toEqual(q({ type: "home_screen" }));
   });
 
+  test("open matches at two clubs", async () => {
+    const { client, call } = mockClient();
+    await client.openMatches.typed({
+      type: "home_screen",
+      compositeClubId: ["int-1", "ext-2"],
+      dateFrom: "2026-01-10",
+    });
+    expect(call().query).toEqual([
+      ["compositeClubId", "int-1"],
+      ["compositeClubId", "ext-2"],
+      ["dateFrom", "2026-01-10"],
+      ["type", "home_screen"],
+    ]);
+  });
+
   test("trainings: no defaults", async () => {
     const { client, call } = mockClient();
     await client.trainings.typed({ type: "home", userId: 7 });
     expect(call().path).toBe("/training/typed");
     expect(call().query).toEqual(q({ type: "home", userId: 7 }));
+  });
+
+  test("trainings of a coach in two languages", async () => {
+    const { client, call } = mockClient();
+    await client.trainings.typed({ type: "home", userId: 7, coachId: 8, languages: ["en", "uk"] });
+    expect(call().query).toEqual([
+      ["coachId", "8"],
+      ["languages", "en"],
+      ["languages", "uk"],
+      ["type", "home"],
+      ["userId", "7"],
+    ]);
   });
 
   test("camps: default type=all", async () => {
@@ -198,6 +251,12 @@ describe("events", () => {
     const { client, call } = mockClient();
     await client.camps.typed({ type: "all", isFeatured: true });
     expect(call().query).toEqual(q({ type: "all", isFeatured: true }));
+  });
+
+  test("camps of a coach", async () => {
+    const { client, call } = mockClient();
+    await client.camps.typed({ type: "all", coachId: 8, compositeClubIds: ["int-1"] });
+    expect(call().query).toEqual(q({ coachId: 8, compositeClubIds: "int-1", type: "all" }));
   });
 });
 
@@ -218,6 +277,14 @@ describe("communities", () => {
     );
   });
 
+  test("featured communities by country name", async () => {
+    const { client, call } = mockClient();
+    await client.communities.typed({ type: "all", countries: ["Poland", "Ukraine"], isFeatured: true });
+    expect(call().query).toEqual(
+      q({ type: "all", countries: "Poland,Ukraine", isFeatured: true }),
+    );
+  });
+
   test("getById defaults entityType to COMMUNITY", async () => {
     const { client, call } = mockClient();
     await client.communities.getById(171);
@@ -235,6 +302,13 @@ describe("communities", () => {
     const { client, call } = mockClient();
     await client.communities.getRaces(171);
     expect(call().path).toBe("/communities/171/races");
+    expect(call().url.search).toBe("");
+  });
+
+  test("races of an internal club entity", async () => {
+    const { client, call } = mockClient();
+    await client.communities.getRaces(5, { entityType: "INTERNAL_CLUB" });
+    expect(call().url.search).toBe("?entityType=INTERNAL_CLUB");
   });
 
   test("players default pagination", async () => {
@@ -250,10 +324,22 @@ describe("communities", () => {
     expect(call().query).toEqual(q({ page: 1, limit: 30, ratingType: "race" }));
   });
 
+  test("search players of a race", async () => {
+    const { client, call } = mockClient();
+    await client.communities.getPlayers(171, { query: "anna", raceId: 3 });
+    expect(call().query).toEqual(q({ limit: 30, page: 1, query: "anna", raceId: 3 }));
+  });
+
   test("notification settings", async () => {
     const { client, call } = mockClient({}, [json({ enabled: true })]);
     expect(await client.communities.getNotificationSettings(171)).toEqual({ enabled: true });
     expect(call().path).toBe("/communities/171/notifications");
+  });
+
+  test("notification setting for an internal club entity", async () => {
+    const { client, call } = mockClient();
+    await client.communities.getNotificationSettings(5, { entityType: "INTERNAL_CLUB" });
+    expect(call().url.search).toBe("?entityType=INTERNAL_CLUB");
   });
 });
 
@@ -275,11 +361,23 @@ describe("notifications", () => {
     expect(call().query).toEqual(q({ page: 3, limit: 50 }));
   });
 
+  test("search a club's notifications", async () => {
+    const { client, call } = mockClient();
+    await client.notifications.list({ internalClubId: 5, search: "court" });
+    expect(call().query).toEqual(q({ internalClubId: 5, limit: 50, page: 1, search: "court" }));
+  });
+
   test("unread chat count defaults to PERSONAL", async () => {
     const { client, call } = mockClient();
     await client.chats.countUnread();
     expect(call().path).toBe("/chats/count-unread");
     expect(call().query).toEqual(q({ type: "PERSONAL" }));
+  });
+
+  test("unread count for one chat", async () => {
+    const { client, call } = mockClient({}, [json({ total: 4, chat_total: 1 })]);
+    expect(await client.chats.countUnread({ chat_id: 12 })).toEqual({ total: 4, chat_total: 1 });
+    expect(call().query).toEqual(q({ chat_id: 12, type: "PERSONAL" }));
   });
 
   test("register FCM device token", async () => {
@@ -331,6 +429,12 @@ describe("assistant", () => {
     expect(call().query).toEqual(q({ channel: "OTHER" }));
   });
 
+  test("status for a club in the CRM", async () => {
+    const { client, call } = mockClient();
+    await client.assistant.getStatus({ channel: "CRM", internalClubId: 26 });
+    expect(call().url.search).toBe("?channel=CRM&internalClubId=26");
+  });
+
   test("suggestions", async () => {
     const { client, call } = mockClient();
     await client.assistant.getSuggestions();
@@ -343,5 +447,11 @@ describe("assistant", () => {
     await client.assistant.listConversations();
     expect(call().path).toBe("/assistant/conversations");
     expect(call().query).toEqual(q({ channel: "PLAYER_APP", page: 1, limit: 10 }));
+  });
+
+  test("club conversations", async () => {
+    const { client, call } = mockClient();
+    await client.assistant.listConversations({ channel: "CRM", internalClubId: 26 });
+    expect(call().query).toContainEqual(["internalClubId", "26"]);
   });
 });

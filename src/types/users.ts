@@ -6,12 +6,15 @@ import type {
   LocationCountry,
   OpenUnion,
   PaginationParams,
+  PlayerLevel,
   RatingObj,
+  UserSearchType,
 } from "./common.ts";
 import type { PadoTokens } from "./misc.ts";
 
-export type UserType = OpenUnion<"real">;
-export type UserRole = OpenUnion<"user" | "admin">;
+/** `real` (registered), `temporary` (created by a community admin) or `placeholder` (tournament slot filler). */
+export type UserType = OpenUnion<"real" | "temporary" | "placeholder">;
+export type UserRole = OpenUnion<"user" | "coach" | "employee" | "admin" | "admin_operator">;
 export type PlayingHand = OpenUnion<"Right" | "Left">;
 export type CourtPosition = OpenUnion<"Left" | "Right" | "Both">;
 
@@ -233,32 +236,58 @@ export interface RatingScaleResponse {
   ratingScale: RatingScale;
 }
 
-/** Body of `PUT /v2/users` — any subset of profile fields. */
-export type UpdateProfileBody = Partial<
-  Pick<
-    User,
-    | "firstName"
-    | "lastName"
-    | "phone"
-    | "rating"
-    | "gender"
-    | "dateOfBirth"
-    | "height"
-    | "description"
-    | "plays"
-    | "courtPosition"
-    | "telegram"
-    | "instagram"
-    | "whatsapp"
-  >
-> & {
+/** Body of `PUT /v2/users` (`UpdateProfileDto`) — any subset of profile fields. */
+export interface UpdateProfileBody {
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  rating?: number;
+  /** Polish Padel Federation rating. */
+  ratingPzp?: number;
+  klubyLink?: string | null;
+  rankedinLink?: string | null;
+  email?: string;
+  country?: string;
+  /** `null` clears it. */
+  nationalityCountryId?: number | null;
   countryId?: number;
+  city?: string;
+  stateId?: number;
   cityId?: number;
-} & Record<string, unknown>;
+  plays?: PlayingHand;
+  playerLevel?: PlayerLevel | null;
+  license?: string | null;
+  courtPosition?: CourtPosition;
+  age?: number;
+  /** Centimeters. */
+  height?: number;
+  telegram?: string;
+  instagram?: string;
+  whatsapp?: string;
+  dateOfBirth?: DateString;
+  gender?: Gender;
+  /** Firebase Cloud Messaging token. */
+  fcmToken?: string;
+  description?: string | null;
+}
+
+/** Query of `PUT /v2/users`. */
+export interface UpdateProfileParams {
+  /** Sent as `user_id`. Another user's id needs an admin role. */
+  userId?: number;
+}
 
 export interface UserSearchParams {
-  /** Sent as `tournament_id`. */
+  /** Sent as `tournament_id`; waitlist players are prepended to `suggested_users`. */
   tournamentId?: number;
+  /** Sent as `community_id`; suggestions become community members and followed users. */
+  communityId?: number;
+  /** What the search is for; the server applies per-context "who can be added" rules. */
+  type?: UserSearchType;
+  /** Open match or tournament id, with `type` `open_match` or `tournament`. */
+  id?: number;
+  /** Restrict to a gender, e.g. for a mixed tournament. */
+  gender?: Gender;
   page?: number;
   limit?: number;
 }
@@ -269,6 +298,7 @@ export type UserSearchItem = Record<string, unknown>;
 /** `GET /v2/users/search`. */
 export interface UserSearchResponse {
   search_result: UserSearchItem[];
+  suggested_users?: UserSearchItem[];
 }
 
 export interface SmsVerificationParams {
@@ -280,6 +310,88 @@ export type OAuthProvider = "google" | "apple";
 export interface RegisterDeviceBody {
   /** FCM push token. */
   token: string;
+}
+
+/** Role of a club employee. */
+export type EmployeeRole = OpenUnion<
+  "manager" | "staff" | "coach" | "tournaments_administrator"
+>;
+
+/** A role the user holds at an internal club. */
+export interface RoleGrant {
+  entityType: string;
+  entityId: number;
+  entityName: string;
+  role: EmployeeRole;
+  /** Every permission the role grants at the club. */
+  permissions: string[];
+}
+
+/**
+ * Response of `GET /v2/auth/me` (`MeResponseDto`). Not confirmed live; typed
+ * after the server's OpenAPI description.
+ */
+export interface MeResponse {
+  id: number;
+  uuid: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email: string;
+  phone?: string | null;
+  rating: number;
+  /** Thousandths (`3230` = 3.23). */
+  alternativeRating: number | null;
+  ratingPzp: number;
+  klubyLink: string;
+  rankedinLink?: string | null;
+  ratingObj?: RatingObj | null;
+  isMobilePhoneVerified: boolean;
+  /** Onboarding rating step done. */
+  isRatingUpdated: boolean;
+  photo_link?: string | null;
+  role: UserRole;
+  employee_role?: EmployeeRole | null;
+  nationalityCountryId?: number | null;
+  nationalityCountry?: LocationCountry | null;
+  stateId?: number | null;
+  plays?: PlayingHand | null;
+  playerLevel?: PlayerLevel | null;
+  license?: string | null;
+  courtPosition?: CourtPosition | null;
+  age?: number | null;
+  height?: number | null;
+  gender?: Gender | null;
+  telegram?: string | null;
+  instagram?: string | null;
+  whatsapp?: string | null;
+  countryPosition: number;
+  worldPosition: number;
+  notes: string;
+  status?: string | null;
+  instagramCommunity?: string | null;
+  telegramCommunity?: string | null;
+  racket?: boolean | null;
+  description?: string | null;
+  isPro: boolean;
+  type: UserType;
+  /** `null`: derived from the user's country. */
+  notificationLanguage?: OpenUnion<"en" | "uk" | "pl" | "ru"> | null;
+  /** `null` until the user chooses. */
+  ratingScale: RatingScale | null;
+  isDeleted?: boolean;
+  coachId?: number | null;
+  internalClubId?: number | null;
+  createdAt: ISODateString;
+  updatedAt: ISODateString;
+  location?: Partial<Location> | null;
+  followersCount?: number;
+  followingCount?: number;
+  isFollow?: boolean;
+  isTelegramConnected: boolean;
+  recapYear?: number | null;
+  rank?: number;
+  rolesObj: { roles: RoleGrant[] };
+  platformPermissions: OpenUnion<"INTERNAL_ANALYTICS_VIEW">[];
 }
 
 /** Decoded payload of the access/refresh JWT. */

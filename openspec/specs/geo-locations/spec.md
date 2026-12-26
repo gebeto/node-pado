@@ -25,15 +25,19 @@ Exposes the reference data for countries, states and cities that the web app use
 - **THEN** a `GET /locations/countries/1/stats` is sent
 
 ### Requirement: Cities
-`locations.cities({ countryId, available })` SHALL send `GET /locations/cities` with the required `countryId`, and with `available` only when it is given. It resolves to a list of cities, each with `id`, `name`, `timezone` and a nullable `stateId`.
+`locations.cities({ countryId, stateId, available })` SHALL send `GET /locations/cities` with the required `countryId`, and with `stateId` and `available` only when given. It resolves to a list of cities, each with `id`, `name`, `timezone` and a nullable `stateId`.
 
 #### Scenario: Cities of a country
 - **WHEN** `locations.cities({ countryId: 1 })` is called
 - **THEN** the query is exactly `countryId=1`
 
+#### Scenario: Cities of a state
+- **WHEN** `locations.cities({ countryId: 1, stateId: 4 })` is called
+- **THEN** the query is exactly `countryId=1&stateId=4`
+
 ### Requirement: States
-`locations.states(params)` SHALL send `GET /locations/states` with any given parameters as the query.
+`locations.states({ countryId })` SHALL send `GET /locations/states?countryId=<countryId>`. `countryId` is required. It resolves to a list of states, each with `id` and `name`.
 
 #### Scenario: States
-- **WHEN** `locations.states()` is called
-- **THEN** a `GET /locations/states` is sent with no query string
+- **WHEN** `locations.states({ countryId: 1 })` is called
+- **THEN** a `GET /locations/states` is sent with the query exactly `countryId=1`

@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Bun](https://img.shields.io/badge/Bun-1.3-000000?logo=bun&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
-![Tests](https://img.shields.io/badge/tests-123%20passing-success)
+![Tests](https://img.shields.io/badge/tests-234%20passing-success)
 ![Runtime](https://img.shields.io/badge/runs%20on-Bun%20%7C%20Node%2018%2B%20%7C%20Browser%20%7C%20React%20Native-blue)
 
 [Demo](#-demo) · [Install](#-installation) · [Usage](#-usage) · [API](#-api-reference) · [Gotchas](#-special-gotchas)
@@ -91,16 +91,24 @@ External: Another Club → https://booking.example.com/club
 
 Things about the API that you would otherwise trip over:
 
-- **Two formats for the same parameter.** `communityIds` is sent as a JSON array of strings (`["171"]`) on `/open-match/typed`, but comma-joined (`171,172`) on `/v3/tournament/typed` and `/v2/tournament`. The client takes `number[]` in both places and formats it correctly.
+- **Two formats for the same parameter.** `communityIds` is sent as a JSON array of strings (`["171"]`) on `/open-match/typed`, but comma-joined (`171,172`) on `/v3/tournament/typed` and `/v2/tournament`, while club ids (`compositeClubId`) and formats use repeated keys. The client takes plain arrays everywhere and formats each one correctly.
 - **`/unified-clubs` is huge.** Without filters it returns about 5 MB of JSON (1,700+ clubs). Always pass `countryIds` / `cityIds`.
 - **Two kinds of club.** `type: "internal"` clubs (bookable in Pado) have `clubName`, `rules`, `priceSlots`. `type: "external"` clubs have `name`, `numberCourts`, `bookingUrl`, `source`. Check `club.type` before reading club-specific fields.
 - **Login returns `access_token`.** `auth.login()` / `auth.register()` take `{ email, password }` and resolve to `{ access_token, user }` (snake_case, as the server sends it). The refresh token is not in the body: the server sets it as an HttpOnly `refreshToken` cookie. The client stores nothing: it adds a `tokens` field (`{ accessToken, refreshToken }`, from the body and the `Set-Cookie`) to the result, and you sign the client in with `pado.setSession(new TokenSession(res.tokens))`. Browsers hide HttpOnly cookies from scripts, so in a browser the refresh token stays in the browser's cookie jar (sent via `credentials: "include"`), `tokens.refreshToken` stays empty, and auto-refresh on `401` is skipped. You can also take tokens from an existing app session.
 - **Refresh response is unconfirmed.** The success response of `POST /auth/update-tokens` has not been confirmed. The client reads `access_token` (or `accessToken`) from the response body and `refreshToken` from the body or the `Set-Cookie` header.
 - **Migrating from 0.0.1: sessions.** Tokens moved from the client into a session. `new PadoClient({ accessToken, refreshToken, autoRefresh, onTokensRefreshed })` becomes `new PadoClient({ session: new TokenSession({ accessToken, refreshToken, autoRefresh, onTokensRefreshed }) })`. `pado.setTokens()` / `pado.getTokens()` become `pado.session.setTokens()` / `pado.session.getTokens()`. `auth.login()` / `auth.register()` no longer store tokens or call `onTokensRefreshed`; build a `TokenSession` from `res.tokens` and pass it to `pado.setSession()`.
 - **Migrating from 0.0.1: types.** `AuthSessionResponse` is now `{ access_token: string; user: UserProfile }`; it no longer has `accessToken` / `refreshToken`. `User.firstName`, `lastName` and `phone` are now `string | null`, because a freshly registered account returns them as `null`.
-- **Placeholder types.** `Booking`, `OpenMatch`, `Training`, `CommunityRace` and `AssistantConversation` are typed as `Record<string, unknown>`, because only empty lists have been seen for them. Many other responses are placeholders too. Only confirmed fields are typed (e.g. `PagedResult`, `search_result`, `bookings`, equipment `isRent` / `maxAvailable`).
+- **Types from the server's OpenAPI description.** Shapes never seen live (open matches, trainings, races, reviews, price previews, payments, leagues, analytics, …) are typed after the server's OpenAPI description. `Booking` and the `update-tokens` response stay placeholders, because the description doesn't define them either. Deeply nested leaves such as single league matches are open records.
+- **Migrating to 0.1: `CallOptions` moved to the third argument.** These methods gained a `params` argument before `call`, so `{ signal }` passed second must now go third (pass `{}` as `params`):
+  - `bookings.cancel(id, { cancelThisAndFollowing?, refundStatus? }, call?)`
+  - `tournaments.getUserPartners(id, { filter? }, call?)` and `tournaments.getUserOpponents(id, { filter? }, call?)`
+  - `championsLeague.getStandings(id, { phase? }, call?)` and `championsLeague.getMatches(id, { include?, stages? }, call?)`
+  - `teamLeague.getEncounters(id, { include?, stages? }, call?)`
+  - `communities.getRaces(id, { entityType? }, call?)` and `communities.getNotificationSettings(id, { entityType? }, call?)`
+  - `users.updateProfile(body, { userId? }, call?)`
+- **Migrating to 0.1: breaking types.** `reviews.list` resolves to a page object, not an array, and review bodies are `{ text, ratings }`. `internalClubs.getSports` resolves to `{ sports }`. Request bodies of `bookings.create`, `bookings.pricePreview`, `bookings.initiatePayment`, `tournaments.join` and `tournaments.initiatePayment` are exact. `InitiatePaymentBody` was split into `BookingPaymentBody` and `TournamentPaymentBody`. `trainings.typed` requires `userId`, `communities.getTournaments` requires `status`, `locations.states` requires `countryId`, and `bookings.listEquipment` requires `startTime` / `endTime` (`internalClubId` is optional). Champions League matches, Team League standings and encounters resolve to objects, not arrays. `PlayerLevel` is now the profile level (`AMATEUR` / `PRO`); camp levels are `CampPlayerLevel`.
 - **Two array formats.** Most endpoints comma-join arrays (`entityTypes=COMMUNITY,INTERNAL_CLUB`), while others need repeated keys (`clubIds=1&clubIds=2`). The client picks the right one per endpoint. For `request()`, pass `arrayFormat: "repeat"` when you need it.
-- **Analytics need a privileged role.** `analytics.*` and `internalAnalytics.*` are admin / club-owner dashboards; expect `403` otherwise.
+- **Analytics need a privileged role.** `analytics.*` and `internalAnalytics.*` are admin / club-owner dashboards; expect `403` otherwise. Each method takes its own params type (`MarketSummaryParams`, `ClubOccupancyParams`, `ClubOccupancyWeeksParams`, `TimeOfDayParams`, `InternalAnalyticsParams`, `GrowthParams`, `TopEntitiesParams`). The server requires `from` / `to` on most of them, though the types leave them optional. Empty-string, `null` and `undefined` values are dropped.
 - **Web types needed in your tsconfig.** `Response`, `AbortSignal` and friends come from `"lib": ["DOM"]`, `@types/node` (v18+) or `@types/bun`. Without one of them these show up as unknown.
 - **Client identification headers.** By default the client sends `app-version: 2.0.6`, `app-locale: en` and `user-type: ios`. All three can be changed in the options.
 
@@ -186,6 +194,45 @@ const page = pado.notifications.list({ page: 1, limit: 50 }, { signal: ctrl.sign
 ctrl.abort();
 ```
 
+### Profile updates
+
+```ts
+await pado.users.updateProfile({ firstName: "Jane", countryId: 1, cityId: 2 });
+// Admins can update another user: sends PUT /v2/users?user_id=9
+await pado.users.updateProfile({ playerLevel: "PRO" }, { userId: 9 });
+```
+
+### Bookings and payments
+
+Request bodies are typed after the server's DTOs: required fields are required, and unknown keys are a type error. Use `request()` for fields the types don't list.
+
+```ts
+const preview = await pado.bookings.pricePreview({ courtId: 1, startTime, endTime, passId: 4 });
+console.log(preview.total, preview.chargeTotal, preview.pass?.minutes);
+
+const { payment_type, data } = await pado.bookings.initiatePayment({ courtId: 1, startTime, endTime });
+if (data.paymentUrl) openInBrowser(data.paymentUrl); // payment_type: "monobank", "stripe", "wallet", …
+
+// Cancel one booking (sends ?cancelThisAndFollowing=false, no body)
+await pado.bookings.cancel(33);
+// Cancel the rest of a recurring series and refund to the wallet
+await pado.bookings.cancel(33, { cancelThisAndFollowing: true, refundStatus: "REFUND_WALLET" });
+```
+
+### Club reviews
+
+A review scores five criteria. The overall `rating` the server returns is their average.
+
+```ts
+const page = await pado.reviews.list("int-12", { page: 1 });
+console.log(page.averageRating, page.averageRatings.courts, page.myReview?.text);
+
+await pado.reviews.create("int-12", {
+  text: "Great courts",
+  ratings: { courts: 5, staff: 4, lockerRooms: 4, value: 4, access: 5 },
+});
+```
+
 ### Endpoints the client doesn't wrap
 
 ```ts
@@ -203,7 +250,7 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | | `login(body)` | `POST /v2/auth/login` (no Bearer, stores nothing) | `AuthSessionResult` (`{ access_token, user, tokens }`) |
 | | `register(body)` | `POST /v2/auth/registration` (same token handling) | `AuthSessionResult` |
 | | `logout()` | `POST /auth/logout` (calls `session.clear()` on success) | `void` |
-| | `me()` | `GET /v2/auth/me` | `User` |
+| | `me()` | `GET /v2/auth/me` | `MeResponse` (profile plus `rolesObj`, `platformPermissions`, …) |
 | | `oauthUrl(provider, { state? })` | URL of `/auth/google` or `/auth/apple` (`state=web`); no request | `string` |
 | `sms` | `initiateVerification({ phone? })` | `POST /sms/initiate-verification` | `void` |
 | | `checkVerificationCode(code)` | `POST /sms/check-verification-code` | `SmsVerificationResult` (`{ message, phoneNumber }`) |
@@ -215,89 +262,94 @@ Arrays in `query` are joined with commas, and `undefined` / `null` values are le
 | `users` | `getById(id)` | `GET /v2/users/:id` | `User` |
 | | `me()` | `GET /v2/users/:currentUserId` | `User` |
 | | `list({ countryId?, cityId?, country?, city?, search?, page?, limit? })` | `GET /v2/users` | `UserListItem[]` |
-| | `search(query, { tournamentId?, page?, limit? })` | `GET /v2/users/search` | `UserSearchResponse` |
-| | `updateProfile(body)` | `PUT /v2/users` | `UserProfile` |
+| | `search(query, { tournamentId?, communityId?, type?, id?, gender?, page?, limit? })` | `GET /v2/users/search` (`tournament_id`, `community_id`) | `UserSearchResponse` (`{ search_result, suggested_users? }`) |
+| | `updateProfile(body, { userId? })` | `PUT /v2/users` (`?user_id=` only when given; admins only for another user) | `UserProfile` |
 | | `updateRatingScale(scale)` | `PUT /users/rating-scale` | `RatingScaleResponse` (`{ ratingScale }`) |
 | | `getRatingGrades()` | `GET /users/rating-grades` | `RatingGradeBand[]` |
 | | `updateRating(userId, rating)` | `PUT /users/rating` | `UserRecord` (flat row: `country` / `city` instead of `location`) |
 | | `registerDevice({ token })` | `POST /users/device` | `void` |
 | | `unregisterDevice({ token })` | `DELETE /users/device` (JSON body) | `void` |
-| `questionnaire` | `get({ lang? })` | `GET /questionnaire` (`lang` defaults to the client locale, then `en`) | `Questionnaire` |
+| `questionnaire` | `get({ lang?, block? })` | `GET /questionnaire` (`lang` defaults to the client locale, then `en`; `block` is 1-based) | `Questionnaire` |
 | | `submit(answers)` | `POST /questionnaire/submit` (`{ answers: [{ questionId, optionId }] }`) | `QuestionnaireResult` (`{ totalScore, elo, alternativeRating, grade }`) |
-| `coaches` | `list({ countryId?, cityId?, rating?, limit?, sorting?, clubIds?, internalClubIds?, levels?, languages?, page? })` | `GET /v2/coaches` | `Coach[]` |
-| | `listAll({ country?, city?, rating?, levels?, languages?, page?, limit? })` | `GET /coaches` | `Coach[]` |
+| `coaches` | `list({ countryId?, cityId?, country?, city?, rating?, limit?, sorting?, availableFrom?, availableTo?, clubIds?, internalClubIds?, levels?, languages?, page? })` | `GET /v2/coaches` | `Coach[]` |
+| | `listAll({ country?, city?, countryId?, cityId?, rating?, sorting?, availableFrom?, availableTo?, clubIds?, internalClubIds?, levels?, languages?, page?, limit? })` | `GET /coaches` | `Coach[]` |
 | | `getById(id)` | `GET /coaches/:id` | `CoachDetails` |
-| | `getAvailability({ from, to, internalClubId?, coachId?, onlyAvailable? })` | `GET /coaches/availability` | `CoachAvailability[]` |
+| | `getAvailability({ from, to, internalClubId?, coachId?, courtId?, onlyAvailable? })` | `GET /coaches/availability` | `CoachAvailability[]` (`{ coachId, coachName, isAvailable, canBookWithWarning, availabilityMeta, … }`) |
 | | `getServicePricing(id)` | `GET /coaches/:id/service-pricing` | `CoachServicePricing[]` |
 | `locations` | `countries({ available? })` | `GET /locations/countries` | `LocationCountryItem[]` |
-| | `countryStats(countryId)` | `GET /locations/countries/:id/stats` | `CountryStats` |
-| | `cities({ countryId, available? })` | `GET /locations/cities` | `LocationCityItem[]` |
-| | `states(params?)` | `GET /locations/states` | `LocationStateItem[]` |
-| `clubs` | `list({ countryIds?, cityIds? })` | `GET /unified-clubs` | `Club[]` |
+| | `countryStats(countryId)` | `GET /locations/countries/:id/stats` | `CountryStats` (counts, `topPlayers`, `cities`) |
+| | `cities({ countryId, stateId?, available? })` | `GET /locations/cities` | `LocationCityItem[]` |
+| | `states({ countryId })` | `GET /locations/states` | `LocationStateItem[]` (`{ id, name }`) |
+| `clubs` | `list({ countryIds?, cityIds?, countries?, cities?, courtType?, lang? })` | `GET /unified-clubs` (comma-joined arrays) | `Club[]` |
 | | `getLocations()` | `GET /v2/unified-clubs/locations` | `ClubLocation[]` |
 | | `listPaged({ countries?, cities?, countryIds?, cityIds?, courtType?, lang?, page?, limit? })` | `GET /v2/unified-clubs` (repeated-key arrays) | `PagedResult<Club>` |
 | | `priceGrid({ …same as listPaged })` | `GET /unified-clubs/price-grid` | `PagedResult<PriceGridItem>` |
 | | `map({ …same filters, no paging defaults })` | `GET /unified-clubs/map` | `ClubMapItem[]` |
 | | `getFacilities()` | `GET /unified-clubs/facilities` | `ClubFacility[]` |
-| | `listExternal({ lang? })` | `GET /clubs` | `ExternalClubDetails[]` |
+| | `listExternal({ lang?, countries?, cities?, countryIds?, cityIds? })` | `GET /clubs` (repeated-key arrays) | `ExternalClubDetails[]` |
 | | `getExternalById(id, { lang? })` | `GET /clubs/:id` | `ExternalClubDetails` |
-| `internalClubs` | `list(params)` | `GET /internal-clubs` | `InternalClubDetails[]` |
+| `internalClubs` | `list({ countries?, cities?, countryIds?, cityIds?, courtType? })` | `GET /internal-clubs` (repeated-key arrays) | `InternalClubDetails[]` |
 | | `getById(id)` | `GET /internal-clubs/:id` | `InternalClubDetails` |
-| | `getSports(id)` | `GET /internal-clubs/:id/sports` | `InternalClubSport[]` |
-| | `getMarketingConsent(id)` | `GET /internal-clubs/:id/marketing-consent` | `MarketingConsent` |
+| | `getSports(id)` | `GET /internal-clubs/:id/sports` | `InternalClubSports` (`{ sports: Sport[] }`) |
+| | `getMarketingConsent(id)` | `GET /internal-clubs/:id/marketing-consent` | `MarketingConsent` (`{ granted, shouldAsk }`) |
 | | `setMarketingConsent(id, granted)` | `PATCH /internal-clubs/:id/marketing-consent` | `void` |
-| `reviews` | `list(compositeId, { page?, limit? })` | `GET /unified-clubs/:compositeId/reviews` | `ClubReview[]` |
-| | `create(compositeId, body)` | `POST /unified-clubs/:compositeId/reviews` | `ClubReview` |
-| | `update(reviewId, body)` | `PUT /unified-clubs/reviews/:id` | `ClubReview` |
+| `reviews` | `list(compositeId, { page?, limit? })` | `GET /unified-clubs/:compositeId/reviews` | `ClubReviewsPage` (`{ items, averageRating, reviewsCount, averageRatings, myReview?, meta }`) |
+| | `create(compositeId, { text, ratings })` | `POST /unified-clubs/:compositeId/reviews` | `ClubReview` |
+| | `update(reviewId, { text, ratings })` | `PUT /unified-clubs/reviews/:id` | `ClubReview` |
 | | `delete(reviewId)` | `DELETE /unified-clubs/reviews/:id` | `void` |
 | `bookings` | `listForUser(userId)` | `GET /bookings/:userId/bookings` | `Booking[]` |
-| | `listForClub({ clubId, from, to })` | `GET /v2/bookings` | `ClubBookingsResponse` (`{ bookings }`) |
-| | `create(body)` | `POST /bookings` | `Booking` |
-| | `cancel(bookingId)` | `PATCH /bookings/:id/cancel` | `void` |
-| | `pricePreview(body)` | `POST /bookings/price-preview` | `PricePreview` |
-| | `initiatePayment(body)` | `POST /bookings/initiate-payment` | `PaymentInitiation` |
-| | `listEquipment({ internalClubId, courtId?, sports?, startTime?, endTime? })` | `GET /bookings/equipments` | `Equipment[]` |
-| `slots` | `available({ clubIds?, date?, duration?, timeFrom?, timeTo?, courtType?, enrollment?, country?, city? })` | `GET /slots/available` | `AvailableSlot[]` |
-| | `availableV2({ dateFrom, dateTo, clubIds?, duration?, courtType?, enrollment?, sport?, countryId?, cityId? })` | `GET /v2/slots/available` | `AvailableSlot[]` |
-| `tournaments` | `typed({ type, userId?, communityIds? })` | `GET /v3/tournament/typed` | `Tournament[]` |
-| | `list({ dateFrom?, dateTo?, ratingFrom?, ratingTo?, format?, enrollment?, privacy?, is_created_by_me?, is_show_filled_out?, city?, country?, compositeClubId?, communityIds?, status?, limit? })` | `GET /v2/tournament` | `TournamentListItem[]` |
+| | `listForClub({ clubId, from, to, page?, limit?, status?, coachId? })` | `GET /v2/bookings` | `ClubBookingsResponse` (`{ bookings, courtOccupancySummary }`; full bookings for club staff, public view otherwise) |
+| | `create({ courtId, startTime, endTime, totalAmount, … })` | `POST /bookings` | `Booking` |
+| | `cancel(bookingId, { cancelThisAndFollowing?, refundStatus? })` | `PATCH /bookings/:id/cancel?cancelThisAndFollowing=false` (`{ refundStatus }` body only when given) | `void` |
+| | `pricePreview({ courtId?, startTime?, endTime?, playerIds?, coachId?, coachServicePricingId?, isSplitPayment?, passId?, equipments? })` | `POST /bookings/price-preview` | `PricePreview` (`total`, `chargeTotal`, `equipments`, `pass`, …) |
+| | `initiatePayment({ courtId, startTime, endTime, … })` | `POST /bookings/initiate-payment` | `PaymentInitiation` (`{ payment_type, data }`) |
+| | `listEquipment({ startTime, endTime, internalClubId?, courtId?, sports? })` | `GET /bookings/equipments` | `Equipment[]` |
+| `slots` | `available({ clubIds?, date?, duration?, timeFrom?, timeTo?, courtType?, enrollment?, country?, city?, countryId?, cityId?, numberOfCourts?, sport? })` | `GET /slots/available` | `AvailableSlot[]` |
+| | `availableV2({ dateFrom, dateTo, clubIds?, duration?, courtType?, enrollment?, sport?, countryId?, cityId?, country?, city?, numberOfCourts? })` | `GET /v2/slots/available` | `AvailableSlotV2[]` |
+| `tournaments` | `typed({ type, userId?, communityIds?, dateFrom?, dateTo?, ratingFrom?, ratingTo?, alternativeRatingFrom?, alternativeRatingTo?, format?, enrollment?, countryId?, cityId?, compositeClubId?, entityType?, source?, isFeatured?, includeNotYetVisible?, limit? })` | `GET /v3/tournament/typed` (`communityIds` comma-joined, `format` / `compositeClubId` repeated) | `Tournament[]` |
+| | `list({ dateFrom?, dateTo?, ratingFrom?, ratingTo?, alternativeRatingFrom?, alternativeRatingTo?, format?, enrollment?, privacy?, is_created_by_me?, is_show_filled_out?, city?, country?, cityId?, countryId?, compositeClubId?, communityIds?, status?, isFeatured?, limit? })` | `GET /v2/tournament` (`compositeClubId`: string or array) | `TournamentListItem[]` |
 | | `getById(id)` | `GET /v2/tournament/:id` | `TournamentDetails` |
-| | `getStats(id, { gender? })` | `GET /tournament/:id/stats` | `TournamentStats` |
+| | `getStats(id, { gender? })` | `GET /tournament/:id/stats` | `TournamentStats` (`{ tournamentName, enrollmentType, gender, participants }`) |
 | | `getMatches(id)` | `GET /tournament/:id/matches` | `TournamentMatch[]` |
 | | `getStreaks(userUuid)` | `GET /v2/tournament/streaks` (by profile `uuid`) | `TournamentStreaks` |
 | | `getUserStatistic(userId, { lastMatches? })` | `GET /v2/tournament/user/:id/tournament-statistic` (`lastMatches=10` by default) | `UserTournamentStatistic` |
-| | `getUserPartners(userId)` | `GET /tournament/user/:id/partners` | `TournamentPartner[]` |
-| | `getUserOpponents(userId)` | `GET /tournament/user/:id/opponents` | `TournamentOpponent[]` |
-| | `join(body)` | `POST /tournament/add-player-with-position` | `unknown` |
-| | `initiatePayment(body)` | `POST /tournament/initiate-payment` | `PaymentInitiation` |
-| `championsLeague` | `getStandings(id)` / `getMatches(id)` / `getPlacements(id)` | `GET /champions-league/:id/{standings,matches,placements}` | `LeagueStanding[]` / `LeagueMatch[]` / `LeaguePlacement[]` |
+| | `getUserPartners(userId, { filter? })` | `GET /tournament/user/:id/partners` (`filter`: `won` / `lost` / `draw`) | `TournamentPartner[]` (`{ userId, firstName, lastName, photoLink, rating, alternativeRating, matchesCount, isDeleted }`) |
+| | `getUserOpponents(userId, { filter? })` | `GET /tournament/user/:id/opponents` | `TournamentOpponent[]` (same shape) |
+| | `join({ tournamentId, player1Id, role, player2Id?, pairId?, squadId?, position?, payment_intent_id?, needsInvoice?, invoiceCompany?, … })` | `POST /tournament/add-player-with-position` | `unknown` |
+| | `initiatePayment({ tournamentId, paymentPlayerIds, redirectUrl, source?, isWalletPayment?, pairId? })` | `POST /tournament/initiate-payment` | `PaymentInitiation` (`{ payment_type, data }`) |
+| `championsLeague` | `getStandings(id, { phase? })` | `GET /champions-league/:id/standings` | `LeagueStanding[]` (one per group) |
+| | `getMatches(id, { include?, stages? })` | `GET /champions-league/:id/matches` (comma-joined arrays) | `ChampionsLeagueMatches` (`{ isPhasedTournament, groupStage?, brackets, phases? }`) |
+| | `getPlacements(id)` | `GET /champions-league/:id/placements` | `LeaguePlacement[]` |
 | | `getSchedule(tournamentIds)` | `GET /champions-league/schedule` (repeated `tournamentIds`) | `LeagueScheduleEntry[]` |
-| `teamLeague` | `getSquads(id)` / `getStandings(id)` / `getEncounters(id)` / `getPlacements(id)` | `GET /team-league/:id/{squads,standings,encounters,placements}` | `TeamLeagueSquad[]` / `LeagueStanding[]` / `TeamLeagueEncounter[]` / `LeaguePlacement[]` |
-| `openMatches` | `typed({ type, userId?, communityIds?, limit? })` | `GET /open-match/typed` | `OpenMatch[]` |
-| `trainings` | `typed({ type, userId?, page?, limit? })` | `GET /training/typed` | `Paginated<Training>` |
-| `camps` | `typed({ type, page?, limit?, countryId?, cityId?, isFeatured? })` | `GET /camps/typed` | `Paginated<Camp>` |
-| `communities` | `typed({ type, entityTypes?, countryIds?, cityIds?, limit? })` | `GET /communities/typed` | `Community[]` |
+| `teamLeague` | `getSquads(id)` / `getStandings(id)` / `getPlacements(id)` | `GET /team-league/:id/{squads,standings,placements}` | `TeamLeagueSquad[]` / `TeamLeagueStandings` / `TeamLeaguePlacement[]` |
+| | `getEncounters(id, { include?, stages? })` | `GET /team-league/:id/encounters` (comma-joined arrays) | `TeamLeagueEncounters` (`{ groupStage?, brackets }`) |
+| `openMatches` | `typed({ type, userId?, communityIds?, limit?, dateFrom?, dateTo?, city?, country?, cityId?, countryId?, compositeClubId? })` | `GET /open-match/typed` (`compositeClubId` repeated) | `OpenMatch[]` |
+| `trainings` | `typed({ type, userId, page?, limit?, dateFrom?, dateTo?, coachId?, communityId?, cityId?, countryId?, compositeClubId?, entityType?, format?, level?, languages?, onlyAvailable?, isFeatured? })` | `GET /training/typed` (`compositeClubId` / `languages` repeated) | `Paginated<Training>` |
+| `camps` | `typed({ type, page?, limit?, countryId?, cityId?, isFeatured?, communityId?, coachId?, dateFrom?, dateTo?, search?, compositeClubIds? })` | `GET /camps/typed` (`compositeClubIds` repeated) | `Paginated<Camp>` |
+| `communities` | `typed({ type, userId?, entityTypes?, countries?, cities?, countryIds?, cityIds?, limit?, isFeatured? })` | `GET /communities/typed` (comma-joined arrays) | `Community[]` |
 | | `getById(id, { entityType? })` | `GET /v2/communities/:id` | `CommunityDetails` |
-| | `getTournaments(id, { status? })` | `GET /v2/communities/:id/tournaments` | `TournamentListItem[]` |
-| | `getRaces(id)` | `GET /communities/:id/races` | `CommunityRace[]` |
-| | `getPlayers(id, { page?, limit?, ratingType? })` | `GET /communities/:id/players` | `CommunityPlayer[]` |
-| | `getNotificationSettings(id)` | `GET /communities/:id/notifications` | `CommunityNotificationSettings` |
-| `wallets` | `get({ userId, communityId?, internalClubId? })` | `GET /wallets` | `Wallet` |
-| `notifications` | `list({ page?, limit? })` | `GET /notifications` | `NotificationsPage` |
-| `chats` | `countUnread({ type? })` | `GET /chats/count-unread` | `UnreadCount` |
-| `assistant` | `getStatus({ channel? })` | `GET /assistant/status` | `AssistantStatus` |
+| | `getTournaments(id, { status })` | `GET /v2/communities/:id/tournaments` (`status` required: `active`, `finished`, `all`, `upcoming`, `past`) | `TournamentListItem[]` |
+| | `getRaces(id, { entityType? })` | `GET /communities/:id/races` | `CommunityRace[]` (`{ id, communityId, internalClubId, name, startDate, endDate, status }`) |
+| | `getPlayers(id, { page?, limit?, ratingType?, query?, entityType?, gender?, raceId?, sortName?, sort? })` | `GET /communities/:id/players` (`page=1&limit=30` by default) | `CommunityPlayer[]` |
+| | `getNotificationSettings(id, { entityType? })` | `GET /communities/:id/notifications` | `CommunityNotificationSettings` |
+| `wallets` | `get({ userId, communityId?, internalClubId? })` | `GET /wallets` | `Wallet` (`balance`, `currency`, …) |
+| `notifications` | `list({ page?, limit?, internalClubId?, sortOrder?, search? })` | `GET /notifications` (`page=1&limit=50` by default) | `NotificationsPage` |
+| `chats` | `countUnread({ type?, chat_id? })` | `GET /chats/count-unread` (`type=PERSONAL` by default) | `UnreadCount` (`{ total, chat_total? }`) |
+| `assistant` | `getStatus({ channel?, internalClubId? })` | `GET /assistant/status` (`channel=PLAYER_APP` by default; `CRM` needs `internalClubId`) | `AssistantStatus` |
 | | `getSuggestions({ channel? })` | `GET /assistant/suggestions` | `{ items: AssistantSuggestion[] }` |
-| | `listConversations({ channel?, page?, limit? })` | `GET /assistant/conversations` | `Paginated<AssistantConversation>` |
+| | `listConversations({ channel?, internalClubId?, page?, limit? })` | `GET /assistant/conversations` | `Paginated<AssistantConversation>` |
 | `liveActivities` | `registerPushToStartToken(body)` | `POST /live-activities/push-to-start-token` | `void` |
 | | `unregisterPushToStartToken({ deviceId, attributesType })` | `DELETE /live-activities/push-to-start-token` (JSON body) | `void` |
-| `analytics` (likely admin / club-owner only) | `marketSummary(params)` | `GET /analytics/market-summary` | `AnalyticsData` |
-| | `clubOccupancy(params)` / `clubOccupancyWeekly(params)` / `clubOccupancyDaily(params)` / `clubOccupancyComparison(params)` | `GET /analytics/club-occupancy{,/weekly,/daily,/comparison}` | `AnalyticsData` |
-| | `timeOfDay(params)` | `GET /analytics/time-of-day` | `AnalyticsData` |
-| | `locations()` | `GET /analytics/locations` | `AnalyticsData` |
-| | `dateRange({ sources? })` | `GET /analytics/date-range` (comma-joined `sources`) | `AnalyticsData` |
-| `internalAnalytics` (likely admin only) | `locations()` / `dateRange()` | `GET /analytics/internal-clubs/{locations,date-range}` | `AnalyticsData` |
-| | `platformSize(params)` / `snapshot(params)` / `growth(params)` / `payments(params)` / `topCommunities(params)` | `GET /analytics/internal-clubs/{platform-size,snapshot,growth,payments,top-communities}` | `AnalyticsData` |
-| | `topClubs(params)` | `GET /analytics/internal-clubs/top-clubs` | `TopClubsResponse` (array or `{ data, total, page, limit }`) |
+| `analytics` (admin / club-owner only) | `marketSummary(MarketSummaryParams)` | `GET /analytics/market-summary` | `MarketSummary` |
+| | `clubOccupancy(ClubOccupancyParams)` / `clubOccupancyDaily(ClubOccupancyParams)` | `GET /analytics/club-occupancy{,/daily}` | `ClubOccupancy` / `ClubOccupancyDaily` (`{ data, total, page, limit }`) |
+| | `clubOccupancyWeekly(ClubOccupancyWeeksParams)` / `clubOccupancyComparison(ClubOccupancyWeeksParams)` | `GET /analytics/club-occupancy/{weekly,comparison}` | `ClubOccupancyWeekly` (`{ Monday: 50, … }`) / `AnalyticsData` |
+| | `timeOfDay(TimeOfDayParams)` | `GET /analytics/time-of-day` | `TimeOfDayOccupancy` |
+| | `locations()` | `GET /analytics/locations` | `AnalyticsLocation[]` |
+| | `dateRange({ sources? })` | `GET /analytics/date-range` (comma-joined `sources`) | `AnalyticsDateRange` (`{ minDate, maxDate }`) |
+| `internalAnalytics` (admin only) | `locations()` / `dateRange()` | `GET /analytics/internal-clubs/{locations,date-range}` | `AnalyticsLocation[]` / `AnalyticsDateRange` |
+| | `platformSize(InternalAnalyticsParams)` / `snapshot(InternalAnalyticsParams)` / `payments(InternalAnalyticsParams)` | `GET /analytics/internal-clubs/{platform-size,snapshot,payments}` | `PlatformSize` / `SnapshotKpi[]` / `PaymentsAnalytics` |
+| | `growth(GrowthParams)` | `GET /analytics/internal-clubs/growth` | `GrowthSeries[]` |
+| | `topClubs(TopEntitiesParams)` / `topCommunities(TopEntitiesParams)` | `GET /analytics/internal-clubs/{top-clubs,top-communities}` | `TopClubsResponse` (array or `{ data, total, page, limit }`) / `TopCommunities` |
 
 Known `type` values for the `typed()` endpoints:
 
@@ -305,8 +357,8 @@ Known `type` values for the `typed()` endpoints:
 |---|---|
 | `tournaments.typed` | `home_screen`, `home_all`, `communities_upcoming`, `communities_past` |
 | `openMatches.typed` | `home_screen`, `invited`, `communities_upcoming`, `communities_past` |
-| `communities.typed` | `all`, `my`, `admin`, `trending` |
-| `trainings.typed` | `home` |
+| `communities.typed` | `all`, `my`, `admin`, `trending`, `profile` |
+| `trainings.typed` | `home` (`userId` is required) |
 | `camps.typed` | `all` |
 
 ### Types
@@ -325,10 +377,10 @@ import type { User, Tournament, Club, InternalClub, Community, Paginated } from 
 | `src/types/tournaments.ts` | `Tournament`, `TournamentBase`, `TournamentPlayer`, `PaymentObj`, `Recurrence`, `RecurringTemplate`, `TournamentRatingType`, `TournamentRatingGroup` |
 | `src/types/communities.ts` | `Community`, `CommunityDetails`, `CommunityPlayer`, `CommunityAdmin`, `CommunityRules`, `CommunityChat` |
 | `src/types/misc.ts` | `Coach`, `CoachLevel`, `CoachFormat`, `Camp`, `AppNews`, `Notification`, `NotificationsPage`, `Wallet`, `SoftUpdate`, `AssistantStatus`, `PushToStartTokenBody`, `PadoTokens`, … |
-| `src/types/booking.ts` | `AvailableSlotsParams`, `ClubBookingsResponse`, `PricePreviewBody`, `EquipmentSelection`, `Equipment`, … |
-| `src/types/leagues.ts` | `LeagueStanding`, `LeagueMatch`, `LeaguePlacement`, `TeamLeagueSquad`, `TeamLeagueEncounter` |
+| `src/types/booking.ts` | `AvailableSlot`, `AvailableSlotV2`, `ClubBookingsResponse`, `ClubBooking`, `CreateBookingBody`, `PricePreviewBody`, `PricePreview`, `BookingPaymentBody`, `PaymentInitiation`, `Equipment`, … |
+| `src/types/leagues.ts` | `LeagueStanding`, `ChampionsLeagueMatches`, `LeaguePlacement`, `LeagueScheduleEntry`, `TeamLeagueSquad`, `TeamLeagueStandings`, `TeamLeagueEncounters`, `TeamLeaguePlacement` |
 | `src/types/locations.ts` | `LocationCountryItem`, `LocationCityItem`, `CountryStats`, `CitiesParams` |
-| `src/types/analytics.ts` | `AnalyticsParams`, `AnalyticsData`, `TopClubsResponse` |
+| `src/types/analytics.ts` | Per-endpoint params (`MarketSummaryParams`, …) and responses (`MarketSummary`, `ClubOccupancy`, …), `TopClubsResponse`, `AnalyticsParams` (loose, legacy) |
 | `src/types/rating.ts` | `RatingGradeBand`, `Questionnaire`, `QuestionnaireAnswer`, `QuestionnaireResult`, … |
 
 ## 🗂️ Project Structure

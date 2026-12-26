@@ -5,6 +5,9 @@
  */
 import type {
   AppNews,
+  Booking,
+  ClubSummary,
+  CommunityRace,
   TournamentPartner,
   UserTournamentStatistic,
   ClubFacilityType,
@@ -108,8 +111,17 @@ export function closedDiscriminator(club: Club) {
 
 // Placeholder types accept any object.
 export function placeholders() {
-  const match: OpenMatch = { anything: 1, nested: { ok: true } };
-  return match;
+  const booking: Booking = { anything: 1, nested: { ok: true } };
+  return booking;
+}
+
+// Former placeholders follow the OpenAPI description: optional DTO fields stay optional.
+export function openMatchFromDescription(m: OpenMatch) {
+  assertType<Equal<OpenMatch["club"], ClubSummary | undefined>>(true);
+  const slots: number = m.maxParticipants;
+  // @ts-expect-error — `club` is optional
+  const name: string = m.club.name;
+  return [slots, name];
 }
 
 // ---- Additional endpoints --------------------------------------------------
@@ -146,11 +158,22 @@ export function tournamentStatus() {
 
 // Top clubs accepts both response shapes.
 export function topClubsShapes() {
-  const arr: TopClubsResponse = [{ id: 1 }];
-  const env: TopClubsResponse = { data: [{ id: 1 }], total: 1, page: 1, limit: 10 };
+  const arr: TopClubsResponse<{ id: number }> = [{ id: 1 }];
+  const env: TopClubsResponse<{ id: number }> = { data: [{ id: 1 }], total: 1, page: 1, limit: 10 };
   // @ts-expect-error — envelope requires `data`
   const bad: TopClubsResponse = { total: 1, page: 1, limit: 10 };
   return [arr, env, bad];
+}
+
+// Analytics responses and params are typed per endpoint.
+export async function analyticsTypes() {
+  const summary = await client.analytics.marketSummary({ from: "2026-01-01", to: "2026-01-31" });
+  assertType<Equal<typeof summary.totalClubs, number>>(true);
+  // @ts-expect-error — unknown filter key
+  await client.analytics.marketSummary({ dateFrom: "2026-01-01" });
+  const weekly = await client.analytics.clubOccupancyWeekly({ weeks: 2 });
+  const monday: number | undefined = weekly.Monday;
+  return monday;
 }
 
 // Write methods resolve to `void` where the response is ignored.
@@ -251,9 +274,20 @@ export function nullServiceFee(p: PaymentObj) {
   return next;
 }
 
-// Partner placeholder accepts any object; statistic keeps numeric strings.
+// Partner items accept extra fields; statistic keeps numeric strings.
 export function playerStats(stat: UserTournamentStatistic) {
-  const partner: TournamentPartner = { anything: 1, nested: { ok: true } };
+  const partner: TournamentPartner = {
+    userId: 1,
+    firstName: "Jane",
+    lastName: "Doe",
+    photoLink: null,
+    rating: 1000,
+    alternativeRating: null,
+    matchesCount: 3,
+    isDeleted: false,
+    anything: 1,
+    nested: { ok: true },
+  };
   const played: string = stat.tournaments.tournamentsPlayed;
   const won: number | null = stat.matches.matchesWon;
   return [partner, played, won];
@@ -280,4 +314,81 @@ export function sessionTypes(result: AuthSessionResult) {
   // @ts-expect-error — the server field stays snake_case
   result.accessToken;
   return [t, raw];
+}
+
+// ---- OpenAPI-aligned shapes --------------------------------------------------
+
+// README example: review page and review body.
+export async function reviewExample() {
+  const page = await client.reviews.list("int-12", { page: 1 });
+  const avg: number = page.averageRating;
+  const courts: number = page.averageRatings.courts;
+  const mine = page.myReview?.text;
+  await client.reviews.create("int-12", {
+    text: "Great courts",
+    ratings: { courts: 5, staff: 4, lockerRooms: 4, value: 4, access: 5 },
+  });
+  // @ts-expect-error — the guessed `rating` field is gone; use `ratings`
+  await client.reviews.create("int-12", { text: "x", rating: 5 });
+  const { sports } = await client.internalClubs.getSports(5);
+  const consent = await client.internalClubs.getMarketingConsent(5);
+  const ask: boolean = consent.shouldAsk;
+  return [avg, courts, mine, sports, ask];
+}
+
+// Exact request bodies: required DTO fields, no unknown keys.
+export async function exactBodies() {
+  await client.bookings.create({ courtId: 1, startTime: "s", endTime: "e", totalAmount: 10 });
+  // @ts-expect-error — unknown key rejected
+  await client.bookings.create({ courtId: 1, startTime: "s", endTime: "e", totalAmount: 10, foo: 1 });
+  // @ts-expect-error — `totalAmount` is required
+  await client.bookings.create({ courtId: 1, startTime: "s", endTime: "e" });
+  await client.bookings.pricePreview({ courtId: 1, passId: 4 });
+  // @ts-expect-error — unknown key rejected
+  await client.bookings.pricePreview({ courtId: 1, foo: 1 });
+  const pay = await client.bookings.initiatePayment({ courtId: 1, startTime: "s", endTime: "e" });
+  const ref: string = pay.data.payment_intent_id;
+  await client.tournaments.initiatePayment({ tournamentId: 1, paymentPlayerIds: [7], redirectUrl: "u" });
+  // @ts-expect-error — `paymentPlayerIds` and `redirectUrl` are required
+  await client.tournaments.initiatePayment({ tournamentId: 1 });
+  // @ts-expect-error — `redirectUrl` is required
+  await client.tournaments.initiatePayment({ tournamentId: 1, paymentPlayerIds: [7] });
+  await client.tournaments.join({ tournamentId: 1, player1Id: 7, role: "player" });
+  // @ts-expect-error — `player1Id` and `role` are required
+  await client.tournaments.join({ tournamentId: 1, position: 1 });
+  const preview = await client.bookings.pricePreview({});
+  const charge: number = preview.chargeTotal;
+  // @ts-expect-error — equipment needs a time window
+  await client.bookings.listEquipment({ courtId: 9 });
+  return [ref, charge];
+}
+
+// Partner items are typed from the description.
+export async function partnerItems() {
+  const [partner] = await client.tournaments.getUserPartners(7, { filter: "won" });
+  if (partner) {
+    assertType<Equal<typeof partner.matchesCount, number>>(true);
+    const count: number = partner.matchesCount;
+    return count;
+  }
+  // @ts-expect-error — community tournaments need a status
+  await client.communities.getTournaments(171);
+  // @ts-expect-error — trainings need a userId
+  await client.trainings.typed({ type: "home" });
+}
+
+// Unknown enum values stay assignable to typed DTOs.
+export function openRaceStatus(race: CommunityRace) {
+  const future: CommunityRace = { ...race, status: "paused" };
+  return future;
+}
+
+// Assistant conversation list items follow the list DTO.
+export async function assistantConversations() {
+  const page = await client.assistant.listConversations({ channel: "CRM", internalClubId: 26 });
+  const first = page.items[0];
+  const turns: number | undefined = first?.turnCount;
+  // @ts-expect-error — messages belong to a single conversation, not the list item
+  first?.messages;
+  return turns;
 }

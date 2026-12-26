@@ -1,5 +1,9 @@
 import type {
+  CommunityPlayerSortName,
   Currency,
+  DateString,
+  Gender,
+  SortOrder,
   EntityType,
   ISODateString,
   MembershipStatus,
@@ -11,14 +15,25 @@ import type { UserSummary } from "./users.ts";
 import type { TournamentBase } from "./tournaments.ts";
 
 /** `type` values accepted by `GET /communities/typed`. */
-export type CommunityTypedType = OpenUnion<"all" | "my" | "admin" | "trending">;
+export type CommunityTypedType = OpenUnion<
+  "all" | "my" | "admin" | "trending" | "profile"
+>;
 
+/** `GET /communities/typed`. Arrays are comma-joined. */
 export interface CommunityTypedParams {
   type: CommunityTypedType;
+  /** Whose communities; required for `profile`. */
+  userId?: number;
   entityTypes?: EntityType[];
+  /** Country names; `all` only. */
+  countries?: string[];
+  /** City names; `all` only. */
+  cities?: string[];
   countryIds?: number[];
   cityIds?: number[];
   limit?: number;
+  /** `all` and `my` only. */
+  isFeatured?: boolean;
 }
 
 export interface CommunityRules {
@@ -53,16 +68,19 @@ export interface CommunityPlayer {
   racePoints: number;
   tournamentsPlayed?: number;
   tournamentWins: number;
-  lastTournamentDate?: ISODateString;
+  lastTournamentDate?: ISODateString | null;
   balance: number;
   canEditRating: boolean;
   age: number | null;
   status: string | null;
   notes: string | null;
-  racket: string | null;
+  /** Whether the player has a racket (the server describes a boolean). */
+  racket: boolean | string | null;
   instagramCommunity: string | null;
   telegramCommunity: string | null;
   joinedAt: ISODateString;
+  /** Club members only: marketing consent for the club. */
+  marketingConsent?: boolean;
 }
 
 export interface CommunityChat {
@@ -135,13 +153,36 @@ export interface CommunityDetails extends Community {
   paymentAccounts: CommunityPaymentAccount[];
 }
 
-export interface CommunityPlayersParams extends PaginationParams {
-  ratingType?: OpenUnion<"race">;
+/** What a community id refers to. */
+export interface CommunityEntityParams {
+  entityType?: OpenUnion<"COMMUNITY" | "INTERNAL_CLUB">;
+}
+
+export interface CommunityPlayersParams extends PaginationParams, CommunityEntityParams {
+  ratingType?: OpenUnion<"elo" | "race">;
+  /** Search by first or last name. */
+  query?: string;
+  gender?: Gender;
+  /** Race period for race points (with `ratingType: "race"`). */
+  raceId?: number;
+  sortName?: CommunityPlayerSortName;
+  sort?: SortOrder;
 }
 
 export interface CommunityNotificationSettings {
   enabled: boolean;
 }
 
-/** TODO: response shape not confirmed (only empty results seen). */
-export type CommunityRace = Record<string, unknown>;
+/** Item of `GET /communities/:id/races` (`CommunityRaceResponseDto`). */
+export interface CommunityRace {
+  id: number;
+  /** `null` for a race of an internal club. */
+  communityId: number | null;
+  /** `null` for a community race. */
+  internalClubId: number | null;
+  name: string;
+  startDate: DateString;
+  endDate: DateString;
+  /** Derived from the race period and today. */
+  status: OpenUnion<"upcoming" | "live" | "ended">;
+}

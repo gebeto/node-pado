@@ -325,7 +325,7 @@ describe("http-transport", () => {
   test("abort signal is forwarded", async () => {
     const { client, call } = mockClient();
     const controller = new AbortController();
-    await client.communities.getRaces(1, { signal: controller.signal });
+    await client.communities.getRaces(1, {}, { signal: controller.signal });
     expect(call().init.signal).toBe(controller.signal);
     await client.communities.getPlayers(1, {}, { signal: controller.signal });
     expect(call().init.signal).toBe(controller.signal);

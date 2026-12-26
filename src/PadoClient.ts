@@ -16,8 +16,26 @@ import type {
   AppNews,
   AppNewsParams,
   AnalyticsData,
+  AnalyticsDateRange,
+  AnalyticsLocation,
+  ClubOccupancy,
+  ClubOccupancyDaily,
+  ClubOccupancyParams,
+  ClubOccupancyWeekly,
+  ClubOccupancyWeeksParams,
+  GrowthParams,
+  GrowthSeries,
+  InternalAnalyticsParams,
+  MarketSummary,
+  MarketSummaryParams,
+  PaymentsAnalytics,
+  PlatformSize,
+  SnapshotKpi,
+  TimeOfDayOccupancy,
+  TimeOfDayParams,
+  TopCommunities,
+  TopEntitiesParams,
   AnalyticsDateRangeParams,
-  AnalyticsParams,
   AssistantConversation,
   TopClubsResponse,
   CitiesParams,
@@ -31,13 +49,18 @@ import type {
   LocationCityItem,
   LocationCountryItem,
   LocationStateItem,
+  StatesParams,
   Gender,
   JoinTournamentBody,
-  LeagueMatch,
   LeaguePlacement,
   LeagueScheduleEntry,
   LeagueStanding,
-  TeamLeagueEncounter,
+  TeamLeagueEncounters,
+  TeamLeagueStandings,
+  TeamLeaguePlacement,
+  ChampionsLeagueMatches,
+  ChampionsLeagueStandingsParams,
+  LeagueMatchesParams,
   TeamLeagueSquad,
   TournamentDetails,
   TournamentListItem,
@@ -49,7 +72,8 @@ import type {
   UserTournamentStatistic,
   UserTournamentStatisticParams,
   TournamentStats,
-  TournamentStatus,
+  CommunityTournamentFilter,
+  UserMatchStatsParams,
   AvailableSlot,
   AvailableSlotsParams,
   AvailableSlotsV2Params,
@@ -58,7 +82,10 @@ import type {
   CreateBookingBody,
   Equipment,
   EquipmentParams,
-  InitiatePaymentBody,
+  BookingPaymentBody,
+  TournamentPaymentBody,
+  CancelBookingOptions,
+  AvailableSlotV2,
   PaymentInitiation,
   PricePreview,
   PricePreviewBody,
@@ -67,7 +94,9 @@ import type {
   ClubReview,
   ExternalClubDetails,
   InternalClubDetails,
-  InternalClubSport,
+  InternalClubSports,
+  ExternalClubsParams,
+  ClubReviewsPage,
   InternalClubsParams,
   MarketingConsent,
   PagedResult,
@@ -86,11 +115,14 @@ import type {
   SmsVerificationResult,
   UserProfile,
   UserRecord,
+  MeResponse,
   Questionnaire,
   QuestionnaireAnswer,
   QuestionnaireResult,
   RatingGradeBand,
   UpdateProfileBody,
+  UpdateProfileParams,
+  CommunityEntityParams,
   UserSearchParams,
   UserSearchResponse,
   AssistantParams,
@@ -118,6 +150,9 @@ import type {
   ListCoachesParams,
   ListUsersParams,
   NotificationsPage,
+  NotificationsParams,
+  UnreadCountParams,
+  QuestionnaireParams,
   OpenMatch,
   OpenMatchTypedParams,
   PadoTokens,
@@ -488,8 +523,9 @@ export class PadoClient {
       session.clear();
     },
 
-    /** `GET /v2/auth/me` — profile of the signed-in user. */
-    me: (call?: CallOptions) => this.get<User>("/v2/auth/me", undefined, call),
+    /** `GET /v2/auth/me` — profile, roles and permissions of the signed-in user. */
+    me: (call?: CallOptions) =>
+      this.get<MeResponse>("/v2/auth/me", undefined, call),
 
     /**
      * URL that starts the OAuth flow (`/auth/google` or `/auth/apple`).
@@ -598,15 +634,27 @@ export class PadoClient {
         {
           query,
           tournament_id: params.tournamentId,
+          community_id: params.communityId,
+          type: params.type,
+          id: params.id,
+          gender: params.gender,
           page: params.page ?? 1,
           limit: params.limit ?? 20,
         },
         call,
       ),
 
-    /** `PUT /v2/users` — update the signed-in user's profile. */
-    updateProfile: (body: UpdateProfileBody, call?: CallOptions) =>
-      this.put<UserProfile>("/v2/users", body, call),
+    /** `PUT /v2/users` — update the signed-in user's profile, or (admins) another user's via `userId`. */
+    updateProfile: (
+      body: UpdateProfileBody,
+      params: UpdateProfileParams = {},
+      call?: CallOptions,
+    ) =>
+      this.request<UserProfile>("PUT", "/v2/users", {
+        query: { user_id: params.userId },
+        body,
+        signal: call?.signal,
+      }),
 
     /** `PUT /users/rating-scale` — preferred rating scale (e.g. `ELO`). */
     updateRatingScale: (ratingScale: RatingScale, call?: CallOptions) =>
@@ -634,11 +682,11 @@ export class PadoClient {
   };
 
   readonly questionnaire = {
-    /** `GET /questionnaire` — onboarding level questionnaire. `lang` defaults to the client locale, then `en`. */
-    get: (params: { lang?: string } = {}, call?: CallOptions) =>
+    /** `GET /questionnaire` — onboarding level questionnaire, or one `block`. `lang` defaults to the client locale, then `en`. */
+    get: (params: QuestionnaireParams = {}, call?: CallOptions) =>
       this.get<Questionnaire>(
         "/questionnaire",
-        { lang: params.lang ?? this.opts.locale ?? "en" },
+        { lang: params.lang ?? this.opts.locale ?? "en", block: params.block },
         call,
       ),
 
@@ -672,6 +720,8 @@ export class PadoClient {
           ...params,
           country: nonEmpty(params.country),
           city: nonEmpty(params.city),
+          clubIds: nonEmptyArr(params.clubIds),
+          internalClubIds: nonEmptyArr(params.internalClubIds),
           levels: nonEmptyArr(params.levels),
           languages: nonEmptyArr(params.languages),
         },
@@ -724,13 +774,21 @@ export class PadoClient {
     cities: (params: CitiesParams, call?: CallOptions) =>
       this.get<LocationCityItem[]>(
         "/locations/cities",
-        { countryId: params.countryId, available: params.available },
+        {
+          countryId: params.countryId,
+          stateId: params.stateId,
+          available: params.available,
+        },
         call,
       ),
 
-    /** `GET /locations/states`. Accepted params are not confirmed. */
-    states: (params: Query = {}, call?: CallOptions) =>
-      this.get<LocationStateItem[]>("/locations/states", params, call),
+    /** `GET /locations/states` — states of a country. */
+    states: (params: StatesParams, call?: CallOptions) =>
+      this.get<LocationStateItem[]>(
+        "/locations/states",
+        { countryId: params.countryId },
+        call,
+      ),
   };
 
   readonly clubs = {
@@ -738,7 +796,14 @@ export class PadoClient {
     list: (params: ListClubsParams = {}, call?: CallOptions) =>
       this.get<Club[]>(
         "/unified-clubs",
-        { countryIds: params.countryIds, cityIds: params.cityIds },
+        {
+          countryIds: params.countryIds,
+          cityIds: params.cityIds,
+          countries: params.countries,
+          cities: params.cities,
+          courtType: params.courtType,
+          lang: params.lang,
+        },
         call,
       ),
 
@@ -780,9 +845,20 @@ export class PadoClient {
     getFacilities: (call?: CallOptions) =>
       this.get<ClubFacility[]>("/unified-clubs/facilities", undefined, call),
 
-    /** `GET /clubs` — external clubs list (`lang` only when given). */
-    listExternal: (params: { lang?: string } = {}, call?: CallOptions) =>
-      this.get<ExternalClubDetails[]>("/clubs", { lang: params.lang }, call),
+    /** `GET /clubs` — external clubs list. `lang` only when given; filter arrays use repeated keys. */
+    listExternal: (params: ExternalClubsParams = {}, call?: CallOptions) =>
+      this.get<ExternalClubDetails[]>(
+        "/clubs",
+        {
+          lang: params.lang,
+          countries: nonEmptyArr(params.countries),
+          cities: nonEmptyArr(params.cities),
+          countryIds: nonEmptyArr(params.countryIds),
+          cityIds: nonEmptyArr(params.cityIds),
+        },
+        call,
+        "repeat",
+      ),
 
     /** `GET /clubs/:id` — external club detail (`ext-<id>` composite ids). */
     getExternalById: (
@@ -798,17 +874,28 @@ export class PadoClient {
   };
 
   readonly internalClubs = {
-    /** `GET /internal-clubs`. */
+    /** `GET /internal-clubs` — filter arrays use repeated keys. */
     list: (params: InternalClubsParams = {}, call?: CallOptions) =>
-      this.get<InternalClubDetails[]>("/internal-clubs", { ...params }, call),
+      this.get<InternalClubDetails[]>(
+        "/internal-clubs",
+        {
+          countries: nonEmptyArr(params.countries),
+          cities: nonEmptyArr(params.cities),
+          countryIds: nonEmptyArr(params.countryIds),
+          cityIds: nonEmptyArr(params.cityIds),
+          courtType: params.courtType,
+        },
+        call,
+        "repeat",
+      ),
 
     /** `GET /internal-clubs/:id` — internal club detail (`int-<id>` composite ids). */
     getById: (clubId: number, call?: CallOptions) =>
       this.get<InternalClubDetails>(`/internal-clubs/${clubId}`, undefined, call),
 
-    /** `GET /internal-clubs/:id/sports`. */
+    /** `GET /internal-clubs/:id/sports` — `{ sports }`, derived from the club's courts. */
     getSports: (clubId: number, call?: CallOptions) =>
-      this.get<InternalClubSport[]>(
+      this.get<InternalClubSports>(
         `/internal-clubs/${clubId}/sports`,
         undefined,
         call,
@@ -836,19 +923,22 @@ export class PadoClient {
   };
 
   readonly reviews = {
-    /** `GET /unified-clubs/:compositeId/reviews` — `compositeId` is `int-<id>` or `ext-<id>`. */
+    /**
+     * `GET /unified-clubs/:compositeId/reviews` — a review page with averages
+     * and the caller's own review. `compositeId` is `int-<id>` or `ext-<id>`.
+     */
     list: (
       compositeId: string,
       params: ReviewListParams = {},
       call?: CallOptions,
     ) =>
-      this.get<ClubReview[]>(
+      this.get<ClubReviewsPage>(
         `/unified-clubs/${encodeURIComponent(compositeId)}/reviews`,
-        { ...params },
+        { page: params.page, limit: params.limit },
         call,
       ),
 
-    /** `POST /unified-clubs/:compositeId/reviews`. */
+    /** `POST /unified-clubs/:compositeId/reviews` — body `{ text, ratings }`. */
     create: (compositeId: string, body: ReviewBody, call?: CallOptions) =>
       this.post<ClubReview>(
         `/unified-clubs/${encodeURIComponent(compositeId)}/reviews`,
@@ -883,7 +973,7 @@ export class PadoClient {
 
     /** `GET /v2/slots/available` — free slots over a date range, by clubs or by `countryId` + `cityId`. */
     availableV2: (params: AvailableSlotsV2Params, call?: CallOptions) =>
-      this.get<AvailableSlot[]>(
+      this.get<AvailableSlotV2[]>(
         "/v2/slots/available",
         { ...params, clubIds: nonEmptyArr(params.clubIds) },
         call,
@@ -900,7 +990,15 @@ export class PadoClient {
     listForClub: (params: ClubBookingsParams, call?: CallOptions) =>
       this.get<ClubBookingsResponse>(
         "/v2/bookings",
-        { clubId: params.clubId, from: params.from, to: params.to },
+        {
+          clubId: params.clubId,
+          from: params.from,
+          to: params.to,
+          page: params.page,
+          limit: params.limit,
+          status: params.status,
+          coachId: params.coachId,
+        },
         call,
       ),
 
@@ -908,23 +1006,39 @@ export class PadoClient {
     create: (body: CreateBookingBody, call?: CallOptions) =>
       this.post<Booking>("/bookings", body, call),
 
-    /** `PATCH /bookings/:id/cancel`. Changes real data. */
-    cancel: (bookingId: number, call?: CallOptions): Promise<void> =>
-      this.patch<unknown>(`/bookings/${bookingId}/cancel`, undefined, call).then(
-        () => undefined,
-      ),
+    /**
+     * `PATCH /bookings/:id/cancel?cancelThisAndFollowing=…` — `cancelThisAndFollowing`
+     * defaults to `false`; a `{ refundStatus }` body is sent only when given.
+     * Changes real data.
+     */
+    cancel: (
+      bookingId: number,
+      options: CancelBookingOptions = {},
+      call?: CallOptions,
+    ): Promise<void> =>
+      this.request<unknown>("PATCH", `/bookings/${bookingId}/cancel`, {
+        query: {
+          cancelThisAndFollowing: options.cancelThisAndFollowing ?? false,
+        },
+        body:
+          options.refundStatus === undefined
+            ? undefined
+            : { refundStatus: options.refundStatus },
+        signal: call?.signal,
+      }).then(() => undefined),
 
     /** `POST /bookings/price-preview` — price for a court/time/players/equipment combination. */
     pricePreview: (body: PricePreviewBody, call?: CallOptions) =>
       this.post<PricePreview>("/bookings/price-preview", body, call),
 
     /** `POST /bookings/initiate-payment`. Changes real data. */
-    initiatePayment: (body: InitiatePaymentBody, call?: CallOptions) =>
+    initiatePayment: (body: BookingPaymentBody, call?: CallOptions) =>
       this.post<PaymentInitiation>("/bookings/initiate-payment", body, call),
 
     /**
-     * `GET /bookings/equipments` — rentable equipment of an internal club.
-     * `courtId` takes precedence over `sports` (comma-joined).
+     * `GET /bookings/equipments` — rentable equipment of an internal club,
+     * by `internalClubId` or `courtId`. `courtId` takes precedence over
+     * `sports` (comma-joined).
      */
     listEquipment: (params: EquipmentParams, call?: CallOptions) =>
       this.get<Equipment[]>(
@@ -942,21 +1056,27 @@ export class PadoClient {
   };
 
   readonly tournaments = {
-    /** `GET /v3/tournament/typed`. */
+    /**
+     * `GET /v3/tournament/typed` — `communityIds` is comma-joined; `format`
+     * and `compositeClubId` use repeated keys.
+     */
     typed: (params: TournamentTypedParams, call?: CallOptions) =>
       this.get<Tournament[]>(
         "/v3/tournament/typed",
         {
-          type: params.type,
-          communityIds: params.communityIds,
-          userId: params.userId,
+          ...params,
+          communityIds: params.communityIds?.join(","),
+          format: nonEmptyArr(params.format),
+          compositeClubId: nonEmptyArr(params.compositeClubId),
         },
         call,
+        "repeat",
       ),
 
     /**
      * `GET /v2/tournament` — tournament search. Only given filters are sent;
-     * `format` uses repeated keys, `communityIds` is comma-joined.
+     * `format` and a `compositeClubId` array use repeated keys, `communityIds`
+     * is comma-joined.
      */
     list: (params: TournamentListParams = {}, call?: CallOptions) =>
       this.get<TournamentListItem[]>(
@@ -965,6 +1085,10 @@ export class PadoClient {
           ...params,
           format: nonEmptyArr(params.format),
           communityIds: nonEmptyArr(params.communityIds)?.join(","),
+          compositeClubId:
+            typeof params.compositeClubId === "string"
+              ? params.compositeClubId
+              : nonEmptyArr(params.compositeClubId),
         },
         call,
         "repeat",
@@ -1014,19 +1138,27 @@ export class PadoClient {
         call,
       ),
 
-    /** `GET /tournament/user/:id/partners` — frequent partners of a user. */
-    getUserPartners: (userId: number, call?: CallOptions) =>
+    /** `GET /tournament/user/:id/partners` — frequent partners of a user, optionally by match result. */
+    getUserPartners: (
+      userId: number,
+      params: UserMatchStatsParams = {},
+      call?: CallOptions,
+    ) =>
       this.get<TournamentPartner[]>(
         `/tournament/user/${userId}/partners`,
-        undefined,
+        { filter: params.filter },
         call,
       ),
 
-    /** `GET /tournament/user/:id/opponents` — frequent opponents of a user. */
-    getUserOpponents: (userId: number, call?: CallOptions) =>
+    /** `GET /tournament/user/:id/opponents` — frequent opponents of a user, optionally by match result. */
+    getUserOpponents: (
+      userId: number,
+      params: UserMatchStatsParams = {},
+      call?: CallOptions,
+    ) =>
       this.get<TournamentOpponent[]>(
         `/tournament/user/${userId}/opponents`,
-        undefined,
+        { filter: params.filter },
         call,
       ),
 
@@ -1035,24 +1167,35 @@ export class PadoClient {
       this.post<unknown>("/tournament/add-player-with-position", body, call),
 
     /** `POST /tournament/initiate-payment` — pay the entry fee. Changes real data. */
-    initiatePayment: (body: InitiatePaymentBody, call?: CallOptions) =>
+    initiatePayment: (body: TournamentPaymentBody, call?: CallOptions) =>
       this.post<PaymentInitiation>("/tournament/initiate-payment", body, call),
   };
 
   readonly championsLeague = {
-    /** `GET /champions-league/:id/standings`. */
-    getStandings: (tournamentId: number, call?: CallOptions) =>
+    /** `GET /champions-league/:id/standings` — group tables, optionally of one `phase`. */
+    getStandings: (
+      tournamentId: number,
+      params: ChampionsLeagueStandingsParams = {},
+      call?: CallOptions,
+    ) =>
       this.get<LeagueStanding[]>(
         `/champions-league/${tournamentId}/standings`,
-        undefined,
+        { phase: params.phase },
         call,
       ),
 
-    /** `GET /champions-league/:id/matches`. */
-    getMatches: (tournamentId: number, call?: CallOptions) =>
-      this.get<LeagueMatch[]>(
+    /** `GET /champions-league/:id/matches` — `include` and `stages` are comma-joined. */
+    getMatches: (
+      tournamentId: number,
+      params: LeagueMatchesParams = {},
+      call?: CallOptions,
+    ) =>
+      this.get<ChampionsLeagueMatches>(
         `/champions-league/${tournamentId}/matches`,
-        undefined,
+        {
+          include: nonEmptyArr(params.include),
+          stages: nonEmptyArr(params.stages),
+        },
         call,
       ),
 
@@ -1085,23 +1228,30 @@ export class PadoClient {
 
     /** `GET /team-league/:id/standings`. */
     getStandings: (tournamentId: number, call?: CallOptions) =>
-      this.get<LeagueStanding[]>(
+      this.get<TeamLeagueStandings>(
         `/team-league/${tournamentId}/standings`,
         undefined,
         call,
       ),
 
-    /** `GET /team-league/:id/encounters`. */
-    getEncounters: (tournamentId: number, call?: CallOptions) =>
-      this.get<TeamLeagueEncounter[]>(
+    /** `GET /team-league/:id/encounters` — `include` and `stages` are comma-joined. */
+    getEncounters: (
+      tournamentId: number,
+      params: LeagueMatchesParams = {},
+      call?: CallOptions,
+    ) =>
+      this.get<TeamLeagueEncounters>(
         `/team-league/${tournamentId}/encounters`,
-        undefined,
+        {
+          include: nonEmptyArr(params.include),
+          stages: nonEmptyArr(params.stages),
+        },
         call,
       ),
 
     /** `GET /team-league/:id/placements`. */
     getPlacements: (tournamentId: number, call?: CallOptions) =>
-      this.get<LeaguePlacement[]>(
+      this.get<TeamLeaguePlacement[]>(
         `/team-league/${tournamentId}/placements`,
         undefined,
         call,
@@ -1109,36 +1259,53 @@ export class PadoClient {
   };
 
   readonly openMatches = {
-    /** `GET /open-match/typed`. Note: `communityIds` is sent as a JSON array of strings, as the app does. */
+    /**
+     * `GET /open-match/typed`. Note: `communityIds` is sent as a JSON array of
+     * strings, as the app does; `compositeClubId` uses repeated keys.
+     */
     typed: (params: OpenMatchTypedParams, call?: CallOptions) =>
       this.get<OpenMatch[]>(
         "/open-match/typed",
         {
-          type: params.type,
-          userId: params.userId,
-          limit: params.limit,
+          ...params,
           communityIds:
             params.communityIds &&
             JSON.stringify(params.communityIds.map(String)),
+          compositeClubId: nonEmptyArr(params.compositeClubId),
         },
         call,
+        "repeat",
       ),
   };
 
   readonly trainings = {
-    /** `GET /training/typed`. */
+    /** `GET /training/typed` — `compositeClubId` and `languages` use repeated keys. */
     typed: (params: TrainingTypedParams, call?: CallOptions) =>
-      this.get<Paginated<Training>>("/training/typed", { ...params }, call),
+      this.get<Paginated<Training>>(
+        "/training/typed",
+        {
+          ...params,
+          compositeClubId: nonEmptyArr(params.compositeClubId),
+          languages: nonEmptyArr(params.languages),
+        },
+        call,
+        "repeat",
+      ),
   };
 
   readonly camps = {
-    /** `GET /camps/typed`. */
+    /** `GET /camps/typed` — `compositeClubIds` uses repeated keys. */
     typed: (params: CampsTypedParams = { type: "all" }, call?: CallOptions) =>
-      this.get<Paginated<Camp>>("/camps/typed", { ...params }, call),
+      this.get<Paginated<Camp>>(
+        "/camps/typed",
+        { ...params, compositeClubIds: nonEmptyArr(params.compositeClubIds) },
+        call,
+        "repeat",
+      ),
   };
 
   readonly communities = {
-    /** `GET /communities/typed` — `all` / `my` / `admin` / `trending`. */
+    /** `GET /communities/typed` — `all` / `my` / `admin` / `trending`. Arrays are comma-joined. */
     typed: (params: CommunityTypedParams, call?: CallOptions) =>
       this.get<Community[]>("/communities/typed", { ...params }, call),
 
@@ -1154,10 +1321,10 @@ export class PadoClient {
         call,
       ),
 
-    /** `GET /v2/communities/:id/tournaments` — optionally filtered by `status`. */
+    /** `GET /v2/communities/:id/tournaments` — `status` is required (`active`, `finished`, `upcoming`, …). */
     getTournaments: (
       communityId: number,
-      params: { status?: TournamentStatus } = {},
+      params: { status: CommunityTournamentFilter },
       call?: CallOptions,
     ) =>
       this.get<TournamentListItem[]>(
@@ -1166,11 +1333,15 @@ export class PadoClient {
         call,
       ),
 
-    /** `GET /communities/:id/races`. */
-    getRaces: (communityId: number, call?: CallOptions) =>
+    /** `GET /communities/:id/races` — `entityType` only when given. */
+    getRaces: (
+      communityId: number,
+      params: CommunityEntityParams = {},
+      call?: CallOptions,
+    ) =>
       this.get<CommunityRace[]>(
         `/communities/${communityId}/races`,
-        undefined,
+        { entityType: params.entityType },
         call,
       ),
 
@@ -1187,73 +1358,80 @@ export class PadoClient {
       ),
 
     /** `GET /communities/:id/notifications` — whether the user receives this community's notifications. */
-    getNotificationSettings: (communityId: number, call?: CallOptions) =>
+    getNotificationSettings: (
+      communityId: number,
+      params: CommunityEntityParams = {},
+      call?: CallOptions,
+    ) =>
       this.get<CommunityNotificationSettings>(
         `/communities/${communityId}/notifications`,
-        undefined,
+        { entityType: params.entityType },
         call,
       ),
   };
 
-  /** Market analytics dashboards (`/analytics/*`). Probably needs an admin / club-owner role. */
+  /** Market analytics dashboards (`/analytics/*`). Needs an admin / club-owner role. */
   readonly analytics = {
     /** `GET /analytics/market-summary`. */
-    marketSummary: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>("/analytics/market-summary", clean(params), call),
+    marketSummary: (params: MarketSummaryParams = {}, call?: CallOptions) =>
+      this.get<MarketSummary>("/analytics/market-summary", clean({ ...params }), call),
 
     /** `GET /analytics/club-occupancy`. */
-    clubOccupancy: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>("/analytics/club-occupancy", clean(params), call),
+    clubOccupancy: (params: ClubOccupancyParams = {}, call?: CallOptions) =>
+      this.get<ClubOccupancy>("/analytics/club-occupancy", clean({ ...params }), call),
 
-    /** `GET /analytics/club-occupancy/weekly`. */
-    clubOccupancyWeekly: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    /** `GET /analytics/club-occupancy/weekly` — rate per weekday name. */
+    clubOccupancyWeekly: (
+      params: ClubOccupancyWeeksParams = {},
+      call?: CallOptions,
+    ) =>
+      this.get<ClubOccupancyWeekly>(
         "/analytics/club-occupancy/weekly",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
     /** `GET /analytics/club-occupancy/daily`. */
-    clubOccupancyDaily: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    clubOccupancyDaily: (params: ClubOccupancyParams = {}, call?: CallOptions) =>
+      this.get<ClubOccupancyDaily>(
         "/analytics/club-occupancy/daily",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
-    /** `GET /analytics/club-occupancy/comparison`. */
+    /** `GET /analytics/club-occupancy/comparison`. The server describes no response body. */
     clubOccupancyComparison: (
-      params: AnalyticsParams = {},
+      params: ClubOccupancyWeeksParams = {},
       call?: CallOptions,
     ) =>
       this.get<AnalyticsData>(
         "/analytics/club-occupancy/comparison",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
-    /** `GET /analytics/time-of-day`. */
-    timeOfDay: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>("/analytics/time-of-day", clean(params), call),
+    /** `GET /analytics/time-of-day` — occupancy per two-hour window. */
+    timeOfDay: (params: TimeOfDayParams = {}, call?: CallOptions) =>
+      this.get<TimeOfDayOccupancy>("/analytics/time-of-day", clean({ ...params }), call),
 
-    /** `GET /analytics/locations`. */
+    /** `GET /analytics/locations` — countries and cities with data. */
     locations: (call?: CallOptions) =>
-      this.get<AnalyticsData>("/analytics/locations", undefined, call),
+      this.get<AnalyticsLocation[]>("/analytics/locations", undefined, call),
 
     /** `GET /analytics/date-range` — `sources` is comma-joined. */
     dateRange: (params: AnalyticsDateRangeParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+      this.get<AnalyticsDateRange>(
         "/analytics/date-range",
         { sources: nonEmptyArr(params.sources) },
         call,
       ),
   };
 
-  /** Internal-club platform analytics (`/analytics/internal-clubs/*`). Probably needs an admin role. */
+  /** Internal-club platform analytics (`/analytics/internal-clubs/*`). Needs an admin role. */
   readonly internalAnalytics = {
     /** `GET /analytics/internal-clubs/locations`. */
     locations: (call?: CallOptions) =>
-      this.get<AnalyticsData>(
+      this.get<AnalyticsLocation[]>(
         "/analytics/internal-clubs/locations",
         undefined,
         call,
@@ -1261,57 +1439,57 @@ export class PadoClient {
 
     /** `GET /analytics/internal-clubs/date-range`. */
     dateRange: (call?: CallOptions) =>
-      this.get<AnalyticsData>(
+      this.get<AnalyticsDateRange>(
         "/analytics/internal-clubs/date-range",
         undefined,
         call,
       ),
 
     /** `GET /analytics/internal-clubs/platform-size`. */
-    platformSize: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    platformSize: (params: InternalAnalyticsParams = {}, call?: CallOptions) =>
+      this.get<PlatformSize>(
         "/analytics/internal-clubs/platform-size",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
-    /** `GET /analytics/internal-clubs/snapshot`. */
-    snapshot: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    /** `GET /analytics/internal-clubs/snapshot` — KPI tiles. */
+    snapshot: (params: InternalAnalyticsParams = {}, call?: CallOptions) =>
+      this.get<SnapshotKpi[]>(
         "/analytics/internal-clubs/snapshot",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
-    /** `GET /analytics/internal-clubs/growth`. */
-    growth: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    /** `GET /analytics/internal-clubs/growth` — time series per metric. */
+    growth: (params: GrowthParams = {}, call?: CallOptions) =>
+      this.get<GrowthSeries[]>(
         "/analytics/internal-clubs/growth",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
     /** `GET /analytics/internal-clubs/payments`. */
-    payments: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    payments: (params: InternalAnalyticsParams = {}, call?: CallOptions) =>
+      this.get<PaymentsAnalytics>(
         "/analytics/internal-clubs/payments",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
     /** `GET /analytics/internal-clubs/top-clubs` — raw response: array or `{ data, total, page, limit }`. */
-    topClubs: (params: AnalyticsParams = {}, call?: CallOptions) =>
+    topClubs: (params: TopEntitiesParams = {}, call?: CallOptions) =>
       this.get<TopClubsResponse>(
         "/analytics/internal-clubs/top-clubs",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
 
     /** `GET /analytics/internal-clubs/top-communities`. */
-    topCommunities: (params: AnalyticsParams = {}, call?: CallOptions) =>
-      this.get<AnalyticsData>(
+    topCommunities: (params: TopEntitiesParams = {}, call?: CallOptions) =>
+      this.get<TopCommunities>(
         "/analytics/internal-clubs/top-communities",
-        clean(params),
+        clean({ ...params }),
         call,
       ),
   };
@@ -1323,8 +1501,8 @@ export class PadoClient {
   };
 
   readonly notifications = {
-    /** `GET /notifications`. */
-    list: (params: PaginationParams = {}, call?: CallOptions) =>
+    /** `GET /notifications` — `page=1&limit=50` by default; filters only when given. */
+    list: (params: NotificationsParams = {}, call?: CallOptions) =>
       this.get<NotificationsPage>(
         "/notifications",
         { page: 1, limit: 50, ...params },
@@ -1333,11 +1511,11 @@ export class PadoClient {
   };
 
   readonly chats = {
-    /** `GET /chats/count-unread`. */
-    countUnread: (params: { type?: ChatType } = {}, call?: CallOptions) =>
+    /** `GET /chats/count-unread` — `type` defaults to `PERSONAL`; `chat_id` only when given. */
+    countUnread: (params: UnreadCountParams = {}, call?: CallOptions) =>
       this.get<UnreadCount>(
         "/chats/count-unread",
-        { type: params.type ?? "PERSONAL" },
+        { type: params.type ?? "PERSONAL", chat_id: params.chat_id },
         call,
       ),
   };
@@ -1347,12 +1525,18 @@ export class PadoClient {
     getStatus: (params: AssistantParams = {}, call?: CallOptions) =>
       this.get<AssistantStatus>(
         "/assistant/status",
-        { channel: params.channel ?? "PLAYER_APP" },
+        {
+          channel: params.channel ?? "PLAYER_APP",
+          internalClubId: params.internalClubId,
+        },
         call,
       ),
 
     /** `GET /assistant/suggestions` — suggested prompts. */
-    getSuggestions: (params: AssistantParams = {}, call?: CallOptions) =>
+    getSuggestions: (
+      params: Pick<AssistantParams, "channel"> = {},
+      call?: CallOptions,
+    ) =>
       this.get<{ items: AssistantSuggestion[] }>(
         "/assistant/suggestions",
         { channel: params.channel ?? "PLAYER_APP" },
@@ -1368,6 +1552,7 @@ export class PadoClient {
         "/assistant/conversations",
         {
           channel: params.channel ?? "PLAYER_APP",
+          internalClubId: params.internalClubId,
           page: params.page ?? 1,
           limit: params.limit ?? 10,
         },

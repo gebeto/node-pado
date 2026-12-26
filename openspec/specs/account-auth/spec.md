@@ -115,7 +115,7 @@ After a successful login or registration, the client SHALL return the session to
 - **THEN** the call resolves to `{ message: "ok", phoneNumber: "+100000000" }`
 
 ### Requirement: Profile update
-`users.updateProfile(body)` SHALL send `PUT /v2/users` with `body` as JSON, and resolve to the response body. That body is the updated profile without follower fields. The body accepts any subset of the profile fields, including `phone`, `rating`, `countryId` and `cityId`.
+`users.updateProfile(body, { userId? })` SHALL send `PUT /v2/users` with `body` as JSON, and with the query `user_id=<userId>` only when `userId` is given. It resolves to the updated profile without follower fields. The body accepts any subset of the server's `UpdateProfileDto` fields, including `phone`, `rating`, `countryId`, `cityId`, `stateId`, `email`, `playerLevel` and `fcmToken`.
 
 #### Scenario: Update name
 - **WHEN** `users.updateProfile({ firstName: "Test" })` is called
@@ -124,6 +124,10 @@ After a successful login or registration, the client SHALL return the session to
 #### Scenario: Onboarding profile
 - **WHEN** `users.updateProfile({ countryId: 1, cityId: 2, rating: 1000, phone: "+100000000" })` is called
 - **THEN** a `PUT /v2/users` is sent with exactly that JSON body
+
+#### Scenario: Admin updates another user
+- **WHEN** `users.updateProfile({ playerLevel: "PRO" }, { userId: 9 })` is called
+- **THEN** a `PUT /v2/users?user_id=9` is sent with the body `{ "playerLevel": "PRO" }`
 
 ### Requirement: Rating scale preference
 `users.updateRatingScale(scale)` SHALL send `PUT /users/rating-scale` with the JSON body `{ "ratingScale": <scale> }`, and resolve to `{ ratingScale }`. Known scale values include `ELO`, and other strings SHALL be accepted.

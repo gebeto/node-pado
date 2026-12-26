@@ -5,7 +5,7 @@ Guidance for coding agents working in this repo.
 ## Project overview
 
 - **What**: unofficial, dependency-free, fully typed TypeScript client (`PadoClient`) for the Pado padel/tennis app backend at `https://api.pado.app` (Express server).
-- **Coverage**: **117 endpoints**. No official docs exist. Endpoints whose response shape is not confirmed use placeholder types marked `TODO: response shape not confirmed`.
+- **Coverage**: **117 endpoints**. No official docs exist. Shapes not seen live are typed after `pado.yaml`, an OpenAPI dump of the server (untracked, repo root; never commit it). Shapes neither seen live nor described there use placeholder types marked `TODO: response shape not confirmed`.
 - **Runtime**: anywhere with `fetch`: Bun, Node 18+, browsers, React Native.
 - **Repo**: `github.com/gebeto/node-pado`. The package name in `package.json` is `node-pado`, and the README brands it `node-pado`.
 - **Distribution**: TypeScript source is shipped as-is. `package.json` has `"exports": {".": "./index.ts"}` and `"types": "index.ts"`. There is no build step.
@@ -107,7 +107,7 @@ Default to Bun instead of Node.js:
 └── pado.ts                  # untracked local scratch script, not part of the library
 ```
 
-Gitignored: `node_modules`, `*.zip`, `*.chlz`, `.env*`, `dist`, `out`.
+Gitignored: `node_modules`, `*.zip`, `*.chlz`, `.env*`, `dist`, `out`. `pado.yaml` (OpenAPI dump of the server) is untracked; keep it that way.
 
 ## Code conventions
 
@@ -131,7 +131,7 @@ Observations about the live API that the client does not act on:
 
 ## Adding or extending an endpoint
 
-1. Confirm the endpoint's request and response against the live API (read-only, tokens from `.env`; see Security).
+1. Look the endpoint up in `pado.yaml` (OpenAPI dump, untracked) and, where possible, confirm the request and response against the live API (read-only, tokens from `.env`; see Security). Live observation wins where the two disagree.
 2. Add or extend interfaces in the right `src/types/*.ts` file, following the `api-typings` spec. Export them through `src/types/index.ts` (barrel uses `export type *`).
 3. Add a method to the matching namespace in `PadoClient.ts`, or create a new `readonly` namespace, following the code conventions above.
 4. Add tests (see below), then run `bun run typecheck && bun test`.
@@ -147,16 +147,17 @@ Observations about the live API that the client does not act on:
 
 ## Security and privacy
 
-- **Never commit** recorded API traffic, tokens, `.env`, or `pado.ts`. `pado.ts` holds real hard-coded JWTs and is untracked; keep it that way. Real responses contain real JWTs, emails, phone numbers and names.
+- **Never commit** recorded API traffic, tokens, `.env`, `pado.yaml`, or `pado.ts`. `pado.ts` holds real hard-coded JWTs and is untracked; keep it that way. Real responses contain real JWTs, emails, phone numbers and names.
 - For live runs, read tokens from `.env` (`PADO_ACCESS_TOKEN`, `PADO_REFRESH_TOKEN`). Bun loads it automatically.
 - Use only placeholder data in docs, examples and fixtures: no real names, emails, user IDs or tokens.
 - Use live calls sparingly and keep them read-only. This is an unofficial client for an undocumented API. Avoid the unfiltered `/unified-clubs`.
 
 ## Known gaps / TODO
 
-- Placeholder types: `Booking`, `OpenMatch`, `Training`, `CommunityRace`, `AssistantConversation`, `TournamentPartner`, `TournamentOpponent`, `RatingHistoryEntry`, plus many other responses (marked `TODO: response shape not confirmed`), e.g. `TournamentDetails`, `ClubReview`, `AvailableSlot`, `PricePreview`, league and analytics types.
-- Responses seen only as empty lists: bookings, open matches (all types), training items, community races, assistant conversations, tournament partners / opponents, rating history. `home_all` tournaments and `admin` communities are assumed to be `Tournament[]` / `Community[]`.
-- Request bodies for bookings, payments, tournament join and reviews are not confirmed.
+- Placeholder types (neither seen live nor described in `pado.yaml`): `Booking` (the description's `BookingEntity` has no properties) and the `update-tokens` response. Some other responses outside the OpenAPI alignment are still marked `TODO: response shape not confirmed`, e.g. `TournamentDetails`, `TournamentMatch`, `CoachDetails`, club details and `UserSearchItem`.
+- Types taken from `pado.yaml` but not seen live (only empty lists or nothing observed): open matches, trainings, community races, assistant conversations, partners / opponents, rating history, reviews, price preview, payments, league views, analytics, `auth.me`. Deeply nested leaves (single league matches, payment history, assistant cards) are open records.
+- Request bodies for bookings, payments, tournament join and reviews follow `pado.yaml` and are exact (no extra keys); they are not confirmed live.
+- Where `pado.yaml` contradicts live behavior, the client keeps the live behavior: `openMatches.typed` `communityIds` as a JSON string array, repeated-key coach arrays, optional `chat_id` on `/chats/count-unread`, `TournamentMatch[]` for tournament matches.
 - Write endpoints (bookings, payments, reviews, profile, rating, questionnaire submit, consent, device unregistration) are tested with mock fetch only; never exercise them live.
-- Login and registration are confirmed: `{ email, password }` → `{ access_token, user }`, refresh token only as an HttpOnly `Set-Cookie`. The client returns both as `tokens` and stores nothing; callers build a `TokenSession` from them. `/v2/auth/me` and the success shape of `update-tokens` are still unverified (the client reads `access_token`, then `accessToken`).
+- Login and registration are confirmed: `{ email, password }` → `{ access_token, user }`, refresh token only as an HttpOnly `Set-Cookie`. The client returns both as `tokens` and stores nothing; callers build a `TokenSession` from them. The success shape of `update-tokens` is still unverified (the client reads `access_token`, then `accessToken`).
 - No socket.io client.

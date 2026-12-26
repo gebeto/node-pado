@@ -6,6 +6,7 @@ import type {
   Enrollment,
   ISODateString,
   OpenUnion,
+  Paginated,
   SocialLink,
   Sport,
   TimeString,
@@ -193,9 +194,16 @@ export interface ExternalClub extends ClubBase {
 /** Item of `GET /unified-clubs` — discriminate on `type`. */
 export type Club = InternalClub | ExternalClub;
 
+/** `GET /unified-clubs` filters. Arrays are comma-joined. */
 export interface ListClubsParams {
   countryIds?: number[];
   cityIds?: number[];
+  /** Country names. */
+  countries?: string[];
+  /** City names. */
+  cities?: string[];
+  courtType?: CourtType;
+  lang?: string;
 }
 
 /** Club embedded in tournaments (external club record). */
@@ -274,11 +282,73 @@ export interface UnifiedClubsParams {
   limit?: number;
 }
 
-/** TODO: response shape not confirmed. */
-export type ClubMapItem = Record<string, unknown>;
+/** Item of `GET /unified-clubs/map` (`UnifiedClubMapItemDto`). */
+export interface ClubMapItem {
+  /** Id within the club's own table. */
+  id: number;
+  /** `int-<id>` or `ext-<id>`. */
+  compositeId: string;
+  clubName: string;
+  /** `null` when the club has no stored coordinates. */
+  coordinates: { lat: number; lng: number } | null;
+  photoLink: string | null;
+  logoLink: string | null;
+  website: string | null;
+  address: string | null;
+  country: string | null;
+  city: string | null;
+  isUnderConstruction: boolean;
+  /** Active courts only, here and in the per-type counts. */
+  courtsCount: number;
+  indoorCourtsCount: number;
+  outdoorCourtsCount: number;
+  coveredCourtsCount: number;
+  /** `0` when the club has no reviews yet. */
+  averageRating: number;
+  reviewsCount: number;
+}
 
-/** Item of `GET /unified-clubs/price-grid`. Only `compositeId` is known. */
-export type PriceGridItem = { compositeId: string } & Record<string, unknown>;
+/** Price slot of an internal club in the price grid (`UnifiedPriceSlotItemDto`). */
+export interface InternalPriceGridSlot {
+  /** Capitalized day names, e.g. `Monday`. */
+  days: string[];
+  startTime: TimeString;
+  endTime: TimeString;
+  sport: Sport;
+  doubleIndoor: number | null;
+  doubleOutdoor: number | null;
+  singleIndoor: number | null;
+  singleOutdoor: number | null;
+  doubleCovered: number | null;
+  singleCovered: number | null;
+}
+
+/** Price slot of an external club in the price grid (`UnifiedExternalPriceSlotItemDto`). */
+export interface ExternalPriceGridSlot {
+  days: string[];
+  startTime: TimeString;
+  endTime: TimeString;
+  sport: Sport;
+  /** Price of a court of this `courtType` / `enrollment` in this time window. */
+  price: number;
+  courtType: CourtType;
+  enrollment: Enrollment;
+}
+
+/** Item of `GET /unified-clubs/price-grid` (`UnifiedClubPriceGridItemDto`). */
+export interface PriceGridItem {
+  /** `int-<id>` or `ext-<id>`. */
+  compositeId: string;
+  clubName: string;
+  city: string;
+  country: string;
+  /** Currency code prices are shown in. */
+  currency: string;
+  currencyObj?: Currency;
+  clubType: OpenUnion<"internal" | "external">;
+  /** Internal clubs use the four-column shape, external clubs one price per court type. */
+  priceSlots: (InternalPriceGridSlot | ExternalPriceGridSlot)[];
+}
 
 /** TODO: response shape not confirmed. */
 export type ClubFacility = Record<string, unknown>;
@@ -289,29 +359,95 @@ export type ExternalClubDetails = Record<string, unknown>;
 /** TODO: response shape not confirmed. */
 export type InternalClubDetails = Record<string, unknown>;
 
-/** TODO: response shape not confirmed. */
-export type InternalClubSport = Record<string, unknown>;
+/** `GET /internal-clubs/:id/sports` — sports of the club, derived from its courts. */
+export interface InternalClubSports {
+  sports: Sport[];
+}
 
-/** `GET /internal-clubs` params. Accepted keys are not confirmed. */
-export type InternalClubsParams = Record<
-  string,
-  string | number | boolean | undefined
->;
+/** `GET /internal-clubs` filters. Arrays use repeated keys. */
+export interface InternalClubsParams {
+  /** Country names. */
+  countries?: string[];
+  /** City names. */
+  cities?: string[];
+  countryIds?: number[];
+  cityIds?: number[];
+  courtType?: CourtType;
+}
 
-/** `GET /internal-clubs/:id/marketing-consent`. Only `granted` is known (same as the PATCH body). */
-export type MarketingConsent = { granted?: boolean } & Record<string, unknown>;
+/** `GET /clubs` filters. Arrays use repeated keys. */
+export interface ExternalClubsParams {
+  lang?: string;
+  /** Country names. */
+  countries?: string[];
+  /** City names. */
+  cities?: string[];
+  countryIds?: number[];
+  cityIds?: number[];
+}
 
-/** TODO: response shape not confirmed. */
-export type ClubReview = Record<string, unknown>;
+/** `GET /internal-clubs/:id/marketing-consent`. */
+export interface MarketingConsent {
+  /** Whether the user consents to marketing from this club now. */
+  granted: boolean;
+  /** Whether the user still has to be asked: the club collects consent and the user never granted it. */
+  shouldAsk: boolean;
+}
 
-/** `GET /unified-clubs/:compositeId/reviews` params. Accepted keys are not confirmed. */
-export type ReviewListParams = { page?: number; limit?: number } & Record<
-  string,
-  string | number | boolean | undefined
->;
+/** Per-criterion scores of a club review, each typically 1–5. */
+export interface ClubReviewRatings {
+  courts: number;
+  staff: number;
+  lockerRooms: number;
+  /** Price / quality. */
+  value: number;
+  access: number;
+}
 
-/** Body of review create / update. Field names not confirmed. */
-export type ReviewBody = { rating?: number; text?: string } & Record<
-  string,
-  unknown
->;
+/** Author of a club review. */
+export interface ClubReviewUser {
+  id: number;
+  firstName?: string;
+  lastName?: string;
+  photo_link?: string;
+}
+
+/** A club review (`ClubReviewResponseDto`). */
+export interface ClubReview {
+  id: number;
+  /** Composite id of the reviewed club. */
+  compositeId: string;
+  text: string;
+  /** Average of the five criteria. */
+  rating: number;
+  ratings: ClubReviewRatings;
+  createdAt: ISODateString;
+  /** Equals `createdAt` unless the review was edited. */
+  updatedAt: ISODateString;
+  /** `true` when the review belongs to the caller. */
+  isOwn: boolean;
+  user: ClubReviewUser;
+}
+
+/** `GET /unified-clubs/:compositeId/reviews` (`PaginatedClubReviewsResponseDto`). */
+export interface ClubReviewsPage extends Paginated<ClubReview> {
+  averageRating: number;
+  reviewsCount: number;
+  /** Average per criterion over every review of the club. */
+  averageRatings: ClubReviewRatings;
+  /** The caller's own review, on any page. Absent when anonymous or not reviewed yet. */
+  myReview?: ClubReview | null;
+}
+
+/** `GET /unified-clubs/:compositeId/reviews` params. */
+export interface ReviewListParams {
+  page?: number;
+  limit?: number;
+}
+
+/** Body of review create / update (`CreateClubReviewDto` / `UpdateClubReviewDto`). */
+export interface ReviewBody {
+  text: string;
+  /** The overall rating is the average of these. */
+  ratings: ClubReviewRatings;
+}

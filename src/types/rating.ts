@@ -37,6 +37,14 @@ export interface QuestionnaireBlock {
   questions: QuestionnaireQuestion[];
 }
 
+/** `GET /questionnaire` params. */
+export interface QuestionnaireParams {
+  /** Defaults to the client locale, then `en`. */
+  lang?: string;
+  /** 1-based block; all blocks when omitted. */
+  block?: number;
+}
+
 /** `GET /questionnaire` — the onboarding level questionnaire. */
 export interface Questionnaire {
   totalBlocks: number;

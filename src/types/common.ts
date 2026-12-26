@@ -115,7 +115,17 @@ export interface SocialLink {
 // ---- Enums ----------------------------------------------------------------
 
 export type Gender = OpenUnion<"male" | "female">;
-export type Sport = OpenUnion<"padel" | "tennis" | "squash" | "pickleball" | "badminton" | "table_tennis">;
+export type Sport = OpenUnion<
+  | "padel"
+  | "tennis"
+  | "squash"
+  | "pickleball"
+  | "badminton"
+  | "table_tennis"
+  | "gym"
+  | "football"
+  | "massage"
+>;
 export type CourtType = OpenUnion<"indoor" | "outdoor" | "covered">;
 export type Enrollment = OpenUnion<"single" | "double">;
 export type Deuce = OpenUnion<"advantage" | "golden_point" | "3_balls">;
@@ -123,8 +133,45 @@ export type EntityType = OpenUnion<"COMMUNITY" | "INTERNAL_CLUB" | "CLUB">;
 export type MembershipStatus = OpenUnion<"member" | "none">;
 export type Visibility = OpenUnion<"public" | "community" | "private">;
 export type EntityStatus = OpenUnion<"active" | "inactive" | "created" | "finished">;
-export type PlayerLevel = OpenUnion<"beginner" | "intermediate" | "advanced">;
-export type AppChannel = OpenUnion<"PLAYER_APP">;
+/** Profile level of a player (`UpdateProfileDto.playerLevel`). */
+export type PlayerLevel = OpenUnion<"AMATEUR" | "PRO">;
+/** Level of a camp (`Camp.playerLevels`). */
+export type CampPlayerLevel = OpenUnion<
+  "beginner" | "amateur" | "intermediate" | "advanced" | "pro"
+>;
+/** App surface a request comes from: the player app or the club CRM. */
+export type AppChannel = OpenUnion<"PLAYER_APP" | "CRM">;
+/** How a cancelled booking is refunded. */
+export type RefundStatus = OpenUnion<"NONE" | "REFUND" | "REFUND_WALLET">;
+/** Role of a player in a tournament: on the roster or on the waitlist. */
+export type UserTournamentRole = OpenUnion<"player" | "waitlist">;
+/** Result filter of partner / opponent stats. */
+export type MatchResultFilter = OpenUnion<"won" | "lost" | "draw">;
+/** Blocks of `GET /champions-league/:id/matches` (`include`). */
+export type ClMatchesInclude = OpenUnion<
+  "group_stage" | "champions" | "consolation" | "grand_final" | "placement"
+>;
+/** Knockout stage of a league bracket. `group` selects the group stage where a filter allows it. */
+export type ClBracketStage = OpenUnion<
+  "R128" | "R64" | "R32" | "R16" | "QF" | "SF" | "FINAL" | "THIRD_PLACE" | "group"
+>;
+/** Phase of a two-phase Champions League. */
+export type ClPhaseId = OpenUnion<"upper" | "lower">;
+/** Context of a player search (`GET /v2/users/search` `type`). */
+export type UserSearchType = OpenUnion<"all" | "open_match" | "tournament">;
+export type SortOrder = OpenUnion<"ASC" | "DESC">;
+/** Sort key of `GET /communities/:id/players`. */
+export type CommunityPlayerSortName = OpenUnion<
+  | "player"
+  | "age"
+  | "elo"
+  | "tournamentsPlayed"
+  | "lastTournamentDate"
+  | "rank"
+  | "tournamentWins"
+  | "racePoints"
+  | "joinedAt"
+>;
 /** Rating grade label, from `A+` (strongest) down to `D-`. */
 export type RatingGrade = OpenUnion<
   "A+" | "A" | "A-" | "B+" | "B" | "B-" | "C+" | "C" | "C-" | "D+" | "D" | "D-"

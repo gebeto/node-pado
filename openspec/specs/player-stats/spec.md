@@ -25,7 +25,7 @@ Exposes a player's tournament history as the app's profile screen shows it: win 
 - **THEN** the query is exactly `lastMatches=20`
 
 ### Requirement: Frequent partners and opponents
-`tournaments.getUserPartners(userId)` SHALL send `GET /tournament/user/<userId>/partners`, and `tournaments.getUserOpponents(userId)` SHALL send `GET /tournament/user/<userId>/opponents`. Both resolve to a list. The item shape is unconfirmed.
+`tournaments.getUserPartners(userId, { filter? })` SHALL send `GET /tournament/user/<userId>/partners`, and `tournaments.getUserOpponents(userId, { filter? })` SHALL send `GET /tournament/user/<userId>/opponents`. Each sends `filter` (known values `won`, `lost`, `draw`) only when it is given. Both resolve to a list of items with `userId`, `firstName`, `lastName`, `photoLink`, `rating`, `alternativeRating`, `matchesCount` and `isDeleted`.
 
 #### Scenario: Partners
 - **WHEN** `tournaments.getUserPartners(7)` is called
@@ -34,3 +34,7 @@ Exposes a player's tournament history as the app's profile screen shows it: win 
 #### Scenario: Opponents
 - **WHEN** `tournaments.getUserOpponents(7)` is called
 - **THEN** a `GET /tournament/user/7/opponents` is sent with no query string
+
+#### Scenario: Partners in won matches
+- **WHEN** `tournaments.getUserPartners(7, { filter: "won" })` is called
+- **THEN** the query is exactly `filter=won`
