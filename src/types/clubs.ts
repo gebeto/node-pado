@@ -13,9 +13,13 @@ import type {
 } from "./common.ts";
 
 export type ClubSource = OpenUnion<"kluby" | "playtomic" | "unknown">;
-export type BookingSystem = OpenUnion<"internal" | "external" | "Kluby" | "Playtomic" | "playtomic" | "Other">;
+export type BookingSystem = OpenUnion<
+  "internal" | "external" | "Kluby" | "Playtomic" | "playtomic" | "Other"
+>;
 export type CourtDesign = OpenUnion<"CLASSIC" | "PANORAMIC">;
-export type SurfaceColor = OpenUnion<"BLUE" | "GREEN" | "BLACK" | "PINK" | "PURPLE" | "RED">;
+export type SurfaceColor = OpenUnion<
+  "BLUE" | "GREEN" | "BLACK" | "PINK" | "PURPLE" | "RED"
+>;
 export type PriceTier = OpenUnion<"tier1" | "tier2">;
 export type FeePayer = OpenUnion<"CLUB">;
 /** Value of a club's `facilities` list. */
@@ -121,6 +125,7 @@ interface ClubBase {
   id: number;
   /** `int-<id>` or `ext-<id>`. */
   compositeId: string;
+  name: string;
   description: string | null;
   city: string;
   cityId: number;
